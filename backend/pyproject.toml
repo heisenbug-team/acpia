@@ -3,9 +3,9 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "acpia-backend"
-version = "3.0.0"
-description = "ACPIA v3 — From the first screenshot to the courtroom: one unbroken chain."
+name = "veritas-backend"
+version = "6.0.0"
+description = "VERITAS Global — Verified Evidence, Reliable Investigation, Trusted Adjudication."
 requires-python = ">=3.11"
 
 dependencies = [
@@ -65,7 +65,7 @@ dev = [
     "pytest-asyncio==0.23.3",
     "httpx==0.26.0",
     "black==24.1.1",
-    "ruff==0.1.15",
+    "ruff>=0.4.0",
 ]
 
 [tool.setuptools.packages.find]
@@ -83,3 +83,11 @@ target-version = ["py311"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F"]
+ignore = ["E501", "E402", "E701", "E702"]
+
+[tool.ruff.lint.per-file-ignores]
+"app/models/__init__.py" = ["F401"]
+"app/database.py" = ["F401"]

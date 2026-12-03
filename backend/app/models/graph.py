@@ -1,6 +1,6 @@
 """Knowledge graph: Node + Edge models (Postgres, no Neo4j needed)."""
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Optional
 from sqlalchemy import String, DateTime, ForeignKey, Numeric, CheckConstraint
 from sqlalchemy.dialects.postgresql import JSONB, ARRAY

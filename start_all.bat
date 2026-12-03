@@ -157,7 +157,7 @@ if errorlevel 1 (
 
 echo %C_GREEN%✔ Found Windows Python: %WIN_PY%%C_RESET%
 
-echo %C_YELLOW%[3/6] Starting Postgres container on 127.0.0.1:48800...%C_RESET%
+echo %C_YELLOW%[3/6] Starting Postgres container on 127.0.0.1:47800...%C_RESET%
 docker compose up -d postgres
 if errorlevel 1 (
     echo %C_RED%[ERROR] Failed to start postgres container.%C_RESET%
@@ -169,7 +169,7 @@ echo Waiting for Postgres to become ready...
 set /a PG_TRIES=0
 :wait_pg
 set /a PG_TRIES+=1
-docker exec acpia-postgres pg_isready -U acpia -d acpia >nul 2>&1
+docker exec veritas-postgres pg_isready -U acpia -d acpia >nul 2>&1
 if not errorlevel 1 goto :pg_ready
 if %PG_TRIES% geq 30 (
     echo %C_RED%[ERROR] Postgres did not become ready in time.%C_RESET%
@@ -179,7 +179,7 @@ if %PG_TRIES% geq 30 (
 timeout /t 2 /nobreak >nul
 goto :wait_pg
 :pg_ready
-echo %C_GREEN%✔ Postgres is ready on 127.0.0.1:48800.%C_RESET%
+echo %C_GREEN%✔ Postgres is ready on 127.0.0.1:47800.%C_RESET%
 
 :: Use backend\.venv-win so we never clash with an existing Linux/WSL backend\.venv
 set "VENV_DIR=%ROOT_DIR%\backend\.venv-win"
@@ -208,8 +208,8 @@ echo %C_GREEN%✔ Backend Python virtualenv ready.%C_RESET%
 
 call :ensure_frontend_deps
 
-echo %C_YELLOW%[5/6] Launching Backend (FastAPI --reload on :48802)...%C_RESET%
-start "VERITAS Backend (48802)" cmd /k "chcp 65001 >nul & set PYTHONUTF8=1 & set PYTHONIOENCODING=utf-8 & cd /d "%ROOT_DIR%\backend" & "%VENV_DIR%\Scripts\python.exe" -m uvicorn app.main:app --reload --host 0.0.0.0 --port 48802"
+echo %C_YELLOW%[5/6] Launching Backend (FastAPI --reload on :47802)...%C_RESET%
+start "VERITAS Backend (47802)" cmd /k "chcp 65001 >nul & set PYTHONUTF8=1 & set PYTHONIOENCODING=utf-8 & cd /d "%ROOT_DIR%\backend" & "%VENV_DIR%\Scripts\python.exe" -m uvicorn app.main:app --reload --host 0.0.0.0 --port 47802"
 
 call :wait_backend_health
 call :launch_frontends
@@ -355,13 +355,13 @@ start "VERITAS Police Console (48804)" cmd /k "chcp 65001 >nul & cd /d "%ROOT_DI
 exit /b 0
 
 :wait_backend_health
-echo %C_YELLOW%Waiting for Backend API healthcheck at http://localhost:48802/health ...%C_RESET%
+echo %C_YELLOW%Waiting for Backend API healthcheck at http://localhost:47802/health ...%C_RESET%
 set /a API_TRIES=0
 :wait_api_loop
 set /a API_TRIES+=1
-powershell -NoProfile -Command "try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 'http://localhost:48802/health'; if ($r.StatusCode -eq 200) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
+powershell -NoProfile -Command "try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 'http://localhost:47802/health'; if ($r.StatusCode -eq 200) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
 if not errorlevel 1 (
-    echo %C_GREEN%✔ Backend API is healthy at http://localhost:48802/health.%C_RESET%
+    echo %C_GREEN%✔ Backend API is healthy at http://localhost:47802/health.%C_RESET%
     exit /b 0
 )
 if %API_TRIES% geq 45 (
@@ -381,9 +381,9 @@ echo.
 echo %C_CYAN%%C_BOLD%Local Development Endpoints:%C_RESET%
 echo   • Police Console UI : %C_GREEN%http://localhost:48804%C_RESET%
 echo   • Seal Citizen App  : %C_GREEN%http://localhost:48803%C_RESET%
-echo   • Backend REST API  : %C_GREEN%http://localhost:48802%C_RESET%
-echo   • OpenAPI Docs      : %C_GREEN%http://localhost:48802/docs%C_RESET%
-echo   • Postgres DB       : %C_GREEN%127.0.0.1:48800%C_RESET%  ^(db: acpia, user: acpia^)
+echo   • Backend REST API  : %C_GREEN%http://localhost:47802%C_RESET%
+echo   • OpenAPI Docs      : %C_GREEN%http://localhost:47802/docs%C_RESET%
+echo   • Postgres DB       : %C_GREEN%127.0.0.1:47800%C_RESET%  ^(db: acpia, user: acpia^)
 echo.
 echo %C_CYAN%%C_BOLD%Demo Credentials ^(Password: password123^):%C_RESET%
 echo   • Investigator : %C_YELLOW%investigator1%C_RESET%
@@ -400,15 +400,15 @@ exit /b 0
 
 :do_seed
 echo %C_YELLOW%Seeding demo users...%C_RESET%
-docker ps --format "{{.Names}}" 2>nul | findstr /i "acpia-backend" >nul
+docker ps --format "{{.Names}}" 2>nul | findstr /i "veritas-backend" >nul
 if not errorlevel 1 (
-    docker exec acpia-backend python scripts/seed.py
+    docker exec veritas-backend python scripts/seed.py
 ) else if exist "%ROOT_DIR%\backend\.venv-win\Scripts\python.exe" (
     pushd "%ROOT_DIR%\backend"
     "%ROOT_DIR%\backend\.venv-win\Scripts\python.exe" scripts\seed.py
     popd
 ) else (
-    echo %C_RED%[ERROR] Neither acpia-backend container nor backend\.venv-win is available.%C_RESET%
+    echo %C_RED%[ERROR] Neither veritas-backend container nor backend\.venv-win is available.%C_RESET%
     pause
     exit /b 1
 )
@@ -424,7 +424,7 @@ exit /b 0
 echo %C_CYAN%--- Docker Containers ---%C_RESET%
 docker compose ps
 echo.
-echo %C_CYAN%--- Listening Ports ^(48800-48804^) ---%C_RESET%
+echo %C_CYAN%--- Listening Ports ^(47800-48804^) ---%C_RESET%
 netstat -ano | findstr /R ":4880[0-4] "
 pause
 exit /b 0

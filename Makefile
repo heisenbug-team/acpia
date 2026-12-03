@@ -30,7 +30,7 @@ logs: ## Tail docker compose logs
 	docker compose logs -f
 
 shell-db: ## Open a psql shell (owner role)
-	docker exec -it acpia-postgres psql -U acpia -d acpia
+	docker exec -it veritas-postgres psql -U acpia -d acpia
 
 migrate: ## Apply Alembic migrations
 	cd backend && . .venv/bin/activate && alembic upgrade head
@@ -42,9 +42,9 @@ seed: ## Seed demo users (investigator1/supervisor1/auditor1/admin, all password
 	cd backend && . .venv/bin/activate && python scripts/seed.py
 
 pull-models: ## Pull the three Ollama models this build uses
-	docker exec acpia-ollama ollama pull moondream
-	docker exec acpia-ollama ollama pull qwen2.5:3b
-	docker exec acpia-ollama ollama pull nomic-embed-text
+	docker exec veritas-ollama ollama pull moondream
+	docker exec veritas-ollama ollama pull qwen2.5:3b
+	docker exec veritas-ollama ollama pull nomic-embed-text
 
 backend: ## Run the FastAPI backend (port 47802)
 	cd backend && . .venv/bin/activate && uvicorn app.main:app --reload --port 47802

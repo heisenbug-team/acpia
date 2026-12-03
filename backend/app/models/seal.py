@@ -1,4 +1,4 @@
-"""Sealed reports and sealed artifacts — ACPIA Seal public surface."""
+"""Sealed reports and sealed artifacts — VERITAS Seal public surface."""
 import uuid
 from datetime import datetime, timezone
 from typing import Optional

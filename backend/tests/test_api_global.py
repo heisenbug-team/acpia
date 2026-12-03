@@ -29,3 +29,15 @@ async def test_health_and_global_endpoints():
         assert pk.status_code == 200
         assert pk.json()["algorithm"] == "Ed25519"
         assert "public_key_spki_b64" in pk.json()
+
+
+@pytest.mark.asyncio
+async def test_system_status_has_no_secrets():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        r = await ac.get("/api/v1/system/status")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["capabilities"]["append_only_custody"] is True
+        assert "SECRET_KEY" not in r.text and "sk-" not in r.text
+        assert r.headers["x-content-type-options"] == "nosniff"

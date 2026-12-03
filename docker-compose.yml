@@ -1,7 +1,7 @@
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: acpia-postgres
+    container_name: veritas-postgres
     environment:
       POSTGRES_DB: acpia
       POSTGRES_USER: acpia
@@ -9,7 +9,7 @@ services:
     ports:
       # Bound to loopback only. Postgres must never be reachable off-host —
       # the whole "air-gapped console" claim depends on this.
-      - "127.0.0.1:48800:5432"
+      - "127.0.0.1:47800:5432"
     volumes:
       - acpia_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -22,7 +22,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: acpia-backend
+    container_name: veritas-backend
     environment:
       # Database — point to postgres container
       DATABASE_URL: postgresql+asyncpg://acpia:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/acpia
@@ -48,7 +48,7 @@ services:
       # Explicit opt-in only — creates well-known demo accounts. Leave unset/false
       # for any deployment holding real cases.
       SEED_DEMO_USERS: ${SEED_DEMO_USERS:-false}
-      BACKEND_PORT: "48802"
+      BACKEND_PORT: "47802"
       # CORS — explicit origin allowlist. Never "*": this app sends credentialed
       # requests, and a wildcard origin with allow_credentials=True means any
       # website can make authenticated calls on a logged-in officer's behalf.
@@ -61,10 +61,10 @@ services:
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM: ${SMTP_FROM:-VERITAS ACPIA <noreply@acpia.gov.in>}
+      SMTP_FROM: ${SMTP_FROM:-VERITAS Global <heisenbugteam@gmail.com>}
       SMTP_ENABLED: ${SMTP_ENABLED:-false}
     ports:
-      - "48802:47802"
+      - "47802:47802"
     depends_on:
       postgres:
         condition: service_healthy
@@ -79,7 +79,7 @@ services:
     build:
       context: ./seal
       dockerfile: Dockerfile
-    container_name: acpia-seal
+    container_name: veritas-seal
     ports:
       - "48803:3000"
     depends_on:
@@ -90,7 +90,7 @@ services:
     build:
       context: ./police-console
       dockerfile: Dockerfile
-    container_name: acpia-console
+    container_name: veritas-console
     ports:
       - "48804:3000"
     depends_on:

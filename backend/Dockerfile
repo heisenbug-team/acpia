@@ -36,8 +36,13 @@ RUN mkdir -p /tmp/uploads /data/known_hashes ./storage
 # the attacker root inside the container.
 RUN useradd --create-home --uid 1000 acpia \
     && chown -R acpia:acpia /app /tmp/uploads /data
-USER acpia
+USER veritas
 
+ENV PORT=47802
 EXPOSE 47802
 
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "47802"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3     CMD curl -fsS http://localhost:${PORT}/health || exit 1
+
+# Render/Fly/HF inject $PORT; shell form expands it. Proxy headers let
+# uvicorn trust the platform's TLS-terminating proxy (wss:// links, etc).
+CMD ["sh", "-c", "exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]

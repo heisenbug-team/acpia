@@ -1,8 +1,8 @@
 """Conversation + Message models — the Escalation Timeline source."""
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Optional
-from sqlalchemy import String, DateTime, ForeignKey, Integer, Numeric, Text, ARRAY
+from sqlalchemy import String, DateTime, ForeignKey, Integer, Numeric, ARRAY
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base

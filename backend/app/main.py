@@ -9,6 +9,7 @@ import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from app.config import settings
 from app.database import create_tables
@@ -68,6 +69,19 @@ app.add_middleware(
 )
 
 
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    resp.headers.setdefault("Cache-Control", "no-store")
+    return resp
+
+
 @app.get("/health", tags=["System"])
 async def health():
     return {"status": "ok", "version": "6.0.0", "service": "veritas-global-backend"}
@@ -83,7 +97,7 @@ async def root():
 
 
 # ── Register all routers ──────────────────────────────────────────────────────
-from app.api.v1 import auth, seal, inbound, cases, evidence, leads, stream, reports, veritas, global_api
+from app.api.v1 import auth, seal, inbound, cases, evidence, leads, stream, reports, veritas, global_api, system
 
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(seal.router, prefix="/api/v1")
@@ -95,5 +109,6 @@ app.include_router(stream.router, prefix="/api/v1")
 app.include_router(reports.router, prefix="/api/v1")
 app.include_router(veritas.router, prefix="/api/v1")
 app.include_router(global_api.router, prefix="/api/v1")
+app.include_router(system.router, prefix="/api/v1")
 
 log.info("✅ All routers registered")

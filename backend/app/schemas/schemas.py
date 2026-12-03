@@ -2,10 +2,9 @@
 Pydantic schemas for all API request/response types.
 These mirror the SQLAlchemy models but are serialization-safe.
 """
-from pydantic import BaseModel, Field, EmailStr, field_validator
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List, Dict, Any
 from datetime import datetime
-from uuid import UUID
 from enum import Enum
 
 

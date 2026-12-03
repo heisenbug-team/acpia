@@ -93,9 +93,9 @@ fi
 $SUDO $COMPOSE_CMD up -d --build
 
 echo -e "${YELLOW}Pulling required AI models into Ollama (this might take a few minutes)...${RESET}"
-$SUDO docker exec acpia-ollama ollama pull qwen2.5:3b || true
-$SUDO docker exec acpia-ollama ollama pull nomic-embed-text || true
-$SUDO docker exec acpia-ollama ollama pull moondream || true
+$SUDO docker exec veritas-ollama ollama pull qwen2.5:3b || true
+$SUDO docker exec veritas-ollama ollama pull nomic-embed-text || true
+$SUDO docker exec veritas-ollama ollama pull moondream || true
 
 echo -e "\n${GREEN}${BOLD}"
 echo "======================================================================"
@@ -105,7 +105,7 @@ echo -e "${RESET}"
 echo -e "${CYAN}${BOLD}Cloud Server Endpoints:${RESET}"
 echo -e "  • Police Console UI : ${GREEN}http://${SERVER_IP}:48804${RESET}  (Local: http://localhost:48804)"
 echo -e "  • Seal Citizen App  : ${GREEN}http://${SERVER_IP}:48803${RESET}  (Local: http://localhost:48803)"
-echo -e "  • Backend REST API  : ${GREEN}http://${SERVER_IP}:48802${RESET}  (Local: http://localhost:48802)"
+echo -e "  • Backend REST API  : ${GREEN}http://${SERVER_IP}:47802${RESET}  (Local: http://localhost:47802)"
 echo ""
 echo -e "${CYAN}${BOLD}Demo Credentials (Password: password123):${RESET}"
 echo -e "  • Investigator : ${YELLOW}investigator1${RESET}"

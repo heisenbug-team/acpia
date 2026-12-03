@@ -21,8 +21,7 @@ services:
         value: production
       - key: DEBUG
         value: "false"
-      - key: BACKEND_PORT
-        value: "47802"
+      # Render injects $PORT itself; the Dockerfile CMD binds to it.
 
       # JWT signing secret — generate with: openssl rand -base64 48
       - key: SECRET_KEY

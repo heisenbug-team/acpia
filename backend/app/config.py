@@ -1,6 +1,7 @@
 """
-ACPIA v3 Backend Configuration — stripped to essentials per master spec.
-Three services: Postgres (Neon), OpenRouter/Gemini (AI), this app.
+VERITAS Global backend configuration.
+Services: Postgres (Neon), OpenRouter/Groq/Gemini (free AI), Cloudinary, this app.
+Render injects $PORT; it takes precedence over BACKEND_PORT.
 """
 from pydantic_settings import BaseSettings
 from functools import lru_cache
@@ -16,7 +17,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
     SECRET_KEY: str = "insecure-dev-only-secret-set-a-real-one-in-.env"
-    BACKEND_PORT: int = 47802
+    BACKEND_PORT: int = int(os.environ.get("PORT", 47802))
     MAX_UPLOAD_SIZE_MB: int = 500
     # Explicit opt-in only. Creates well-known demo accounts (see
     # scripts/seed.py) and RESETS their passwords on every restart.
@@ -147,12 +148,13 @@ def get_settings() -> Settings:
             bad.append("CONSOLE_URL")
         if s.SMTP_ENABLED and not (s.SMTP_USER and s.SMTP_PASSWORD):
             bad.append("SMTP_USER/SMTP_PASSWORD (SMTP_ENABLED=true but credentials are empty)")
-        if not s.OPENROUTER_API_KEY:
-            bad.append("OPENROUTER_API_KEY")
-        if not s.GEMINI_API_KEY:
-            bad.append("GEMINI_API_KEY")
-        if not s.CLOUDINARY_URL:
-            bad.append("CLOUDINARY_URL")
+        # AI + storage keys are optional on the free tier: the pipeline degrades
+        # gracefully (heuristic-only analysis) rather than blocking deployment.
+        import logging
+        _log = logging.getLogger("veritas.config")
+        for name in ("OPENROUTER_API_KEY", "GEMINI_API_KEY", "CLOUDINARY_URL"):
+            if not getattr(s, name):
+                _log.warning("%s is not set — related feature runs in degraded mode", name)
         if bad:
             raise RuntimeError(
                 f"Refusing to start in production with insecure/unset value(s): "
