@@ -1,0 +1,101 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: acpia-postgres
+    environment:
+      POSTGRES_DB: acpia
+      POSTGRES_USER: acpia
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env — see .env.example}
+    ports:
+      # Bound to loopback only. Postgres must never be reachable off-host —
+      # the whole "air-gapped console" claim depends on this.
+      - "127.0.0.1:48800:5432"
+    volumes:
+      - acpia_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acpia -d acpia"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: acpia-backend
+    environment:
+      # Database — point to postgres container
+      DATABASE_URL: postgresql+asyncpg://acpia:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/acpia
+      DATABASE_URL_SYNC: postgresql://acpia:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/acpia
+      DATABASE_URL_APP: postgresql+asyncpg://veritas_app:${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in .env}@postgres:5432/acpia
+      DB_APP_ROLE: veritas_app
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in .env}
+      # AI — OpenRouter (text + vision) and Gemini (embeddings). Get free
+      # keys at openrouter.ai and aistudio.google.com. Local dev talks to
+      # the same real free APIs prod uses — no local model to run.
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in .env — https://openrouter.ai/keys}
+      # Model lists are NOT set here on purpose — omitting them lets the
+      # container fall back to config.py's defaults. Only add
+      # OPENROUTER_TEXT_MODELS / OPENROUTER_VISION_MODELS here (and to
+      # .env) if you want to override which free models are tried.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env — https://aistudio.google.com/apikey}
+      # Evidence file storage — Cloudinary free tier
+      CLOUDINARY_URL: ${CLOUDINARY_URL:?Set CLOUDINARY_URL in .env — https://cloudinary.com/console}
+      # App
+      ENVIRONMENT: development
+      DEBUG: "false"
+      SECRET_KEY: ${JWT_SECRET:?Set JWT_SECRET in .env — e.g. openssl rand -base64 48}
+      # Explicit opt-in only — creates well-known demo accounts. Leave unset/false
+      # for any deployment holding real cases.
+      SEED_DEMO_USERS: ${SEED_DEMO_USERS:-false}
+      BACKEND_PORT: "48802"
+      # CORS — explicit origin allowlist. Never "*": this app sends credentialed
+      # requests, and a wildcard origin with allow_credentials=True means any
+      # website can make authenticated calls on a logged-in officer's behalf.
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:48803","http://localhost:48804"]}
+      # Frontend URLs (for email links — point to public-facing ports)
+      SEAL_URL: ${SEAL_URL:-http://localhost:48803}
+      CONSOLE_URL: ${CONSOLE_URL:-http://localhost:48804}
+      # SMTP — unset by default. Set real values (and SMTP_ENABLED=true) in .env.
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-VERITAS ACPIA <noreply@acpia.gov.in>}
+      SMTP_ENABLED: ${SMTP_ENABLED:-false}
+    ports:
+      - "48802:47802"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:47802/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  seal:
+    build:
+      context: ./seal
+      dockerfile: Dockerfile
+    container_name: acpia-seal
+    ports:
+      - "48803:3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  console:
+    build:
+      context: ./police-console
+      dockerfile: Dockerfile
+    container_name: acpia-console
+    ports:
+      - "48804:3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  acpia_pgdata:

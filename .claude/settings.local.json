@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 -m py_compile app/agents/openrouter.py app/agents/embeddings.py app/services/storage.py app/agents/artifact.py app/agents/narrative.py app/config.py app/main.py app/api/v1/evidence.py app/api/v1/inbound.py)",
+      "Bash(python3 -c \"import yaml; yaml.safe_load\\(open\\('docker-compose.yml'\\)\\); yaml.safe_load\\(open\\('render.yaml'\\)\\); print\\('YAML OK'\\)\")"
+    ]
+  }
+}
