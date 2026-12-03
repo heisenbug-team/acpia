@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-
 import { API_BASE } from "@/lib/global";
+import { saveAuthSession } from "@/lib/auth";
 
 const API = API_BASE;
 
@@ -25,8 +25,10 @@ export default function LoginPage() {
       });
       if (!res.ok) throw new Error("Invalid username or password");
       const data = await res.json();
-      localStorage.setItem("acpia_token", data.token || data.access_token);
-      localStorage.setItem("acpia_user", JSON.stringify({ username: data.username, role: data.role }));
+      saveAuthSession(data.token || data.access_token, {
+        username: data.username,
+        role: data.role,
+      });
       router.push("/dashboard");
     } catch {
       setError("Authentication failed. Please verify your officer credentials.");
@@ -107,10 +109,6 @@ export default function LoginPage() {
           </form>
         </div>
 
-        {/* Demo Credentials Box — only when the backend has actually opted
-            into seeding them (NEXT_PUBLIC_SHOW_DEMO_CREDENTIALS=true). This
-            used to render unconditionally on every deployment, advertising
-            admin/password123 to anyone who loaded the login page. */}
         {process.env.NEXT_PUBLIC_SHOW_DEMO_CREDENTIALS === "true" && (
           <div className="card" style={{ marginTop: "16px", padding: "16px 20px", background: "var(--white)" }}>
             <div style={{ fontWeight: 700, color: "var(--primary)", fontSize: "0.8125rem", marginBottom: "8px" }}>
@@ -130,7 +128,7 @@ export default function LoginPage() {
 
         <div style={{ textAlign: "center", marginTop: "16px" }}>
           <p style={{ fontSize: "0.6875rem", color: "var(--gray-500)", margin: 0 }}>
-            Authorised Law Enforcement & Forensic Personnel Only. All session actions are logged into the immutable chain of custody.
+            Authorised Law Enforcement &amp; Forensic Personnel Only. All session actions are logged into the immutable chain of custody.
           </p>
         </div>
       </div>

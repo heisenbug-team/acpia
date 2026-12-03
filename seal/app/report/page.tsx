@@ -5,9 +5,8 @@ import GovLayout from "../components/GovLayout";
 import { useGlobal } from "../components/GlobalProvider";
 
 function ReportContent() {
-  const params = useSearchParams();
-  const _path = params.get("path") || "guardian";
-  const { jurisdiction } = useGlobal();
+  useSearchParams();
+  const { jurisdiction, t } = useGlobal();
   const [reference, setReference] = useState<string>("VER-DEMO-7X4M");
   const [copiedRef, setCopiedRef] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
@@ -41,14 +40,14 @@ It contains the unbroken SHA-256 hash-chained custody ledger (${jurisdiction.leg
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px", marginBottom: "16px" }}>
               <div>
                 <span className="badge badge-success" style={{ marginBottom: "8px" }}>
-                  ✓ Evidence Cryptographically Sealed ({jurisdiction.code})
+                  ✓ {jurisdiction.code} · SHA-256
                 </span>
                 <h1 style={{ fontSize: "1.75rem", color: "var(--primary)", margin: 0 }}>
-                  Your Official Reference Locator
+                  {t("reportHeading")}
                 </h1>
               </div>
               <button className="btn btn-secondary" onClick={() => copyToClipboard(reference, setCopiedRef)}>
-                {copiedRef ? "✓ Copied to Clipboard" : "Copy Code"}
+                {copiedRef ? t("reportCopied") : t("reportCopyCode")}
               </button>
             </div>
 
@@ -57,13 +56,13 @@ It contains the unbroken SHA-256 hash-chained custody ledger (${jurisdiction.leg
             </div>
 
             <p style={{ margin: 0, fontSize: "0.9375rem", color: "var(--gray-900)" }}>
-              Present this code to law enforcement, regulators, or arbitration tribunals in {jurisdiction.country_name}.
+              {jurisdiction.country_name} ({jurisdiction.legal_framework_short})
             </p>
           </div>
 
           <div style={{ marginBottom: "28px" }}>
             <h2 style={{ fontSize: "1.35rem", marginBottom: "8px" }}>
-              Official Reporting Channels ({jurisdiction.country_name})
+              {t("reportChannelsHeading")} ({jurisdiction.country_name})
             </h2>
             <div style={{ display: "grid", gap: "12px" }}>
               {jurisdiction.emergency_contacts.map((ch) => (
@@ -82,7 +81,7 @@ It contains the unbroken SHA-256 hash-chained custody ledger (${jurisdiction.leg
                       rel={ch.href.startsWith("http") ? "noopener noreferrer" : undefined}
                       className="btn btn-primary"
                     >
-                      {ch.href.startsWith("tel") ? `Call ${ch.number}` : "Open Portal ↗"}
+                      {ch.href.startsWith("tel") ? `☎ ${ch.number}` : "↗"}
                     </a>
                   </div>
                 </div>
@@ -92,9 +91,9 @@ It contains the unbroken SHA-256 hash-chained custody ledger (${jurisdiction.leg
 
           <div className="card">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-              <h3 style={{ margin: 0, color: "var(--primary)" }}>Pre-Written Filing Summary</h3>
+              <h3 style={{ margin: 0, color: "var(--primary)" }}>{t("reportSummaryHeading")}</h3>
               <button className="btn btn-secondary btn-sm" onClick={() => copyToClipboard(prewrittenText, setCopiedText)}>
-                {copiedText ? "✓ Copied" : "Copy Filing Text"}
+                {copiedText ? t("reportCopied") : t("reportCopyText")}
               </button>
             </div>
             <pre style={{ whiteSpace: "pre-wrap", fontSize: "0.8125rem", background: "var(--gray-50)", padding: "14px", borderRadius: "var(--radius-sm)", border: "var(--border)" }}>

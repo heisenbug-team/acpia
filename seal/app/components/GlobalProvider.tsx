@@ -1,5 +1,5 @@
 "use client";
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
   API_BASE,
   DEFAULT_GLOBAL_PROFILE,
@@ -37,6 +37,23 @@ const GlobalContext = createContext<GlobalContextValue>({
   backendStatus: "checking",
 });
 
+function resolveInitialLang(): LangCode {
+  if (typeof window === "undefined") return "en";
+  try {
+    const saved = localStorage.getItem("veritas_lang") as LangCode | null;
+    if (saved && TRANSLATIONS[saved]) return saved;
+    const nav = detectBrowserLocale().toLowerCase();
+    if (nav.startsWith("zh")) return "zh";
+    if (nav.startsWith("ms")) return "ms";
+    if (nav.startsWith("ta")) return "ta";
+    if (nav.startsWith("es")) return "es";
+    if (nav.startsWith("hi")) return "hi";
+  } catch {
+    // ignore
+  }
+  return "en";
+}
+
 export function GlobalProvider({ children }: { children: React.ReactNode }) {
   const [jurisdiction, setJurisdiction] = useState<JurisdictionProfile>(DEFAULT_GLOBAL_PROFILE);
   const [jurisdictions, setJurisdictions] = useState<JurisdictionSummary[]>([]);
@@ -52,19 +69,22 @@ export function GlobalProvider({ children }: { children: React.ReactNode }) {
     const savedCountry = localStorage.getItem("veritas_country") || "AUTO";
     setCountryCodeState(savedCountry);
 
-    const savedLang = localStorage.getItem("veritas_lang") as LangCode | null;
-    if (savedLang && TRANSLATIONS[savedLang]) {
-      setLangState(savedLang);
-    } else {
-      const nav = detectBrowserLocale().toLowerCase();
-      if (nav.startsWith("zh")) setLangState("zh");
-      else if (nav.startsWith("ms")) setLangState("ms");
-      else if (nav.startsWith("ta")) setLangState("ta");
-      else if (nav.startsWith("es")) setLangState("es");
-      else if (nav.startsWith("hi")) setLangState("hi");
-    }
+    const initialLang = resolveInitialLang();
+    setLangState(initialLang);
+    document.documentElement.lang = initialLang;
 
-    // Check /health for graceful cold-start UX
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === "veritas_lang" && ev.newValue && TRANSLATIONS[ev.newValue as LangCode]) {
+        const nextLang = ev.newValue as LangCode;
+        setLangState(nextLang);
+        document.documentElement.lang = nextLang;
+      }
+      if (ev.key === "veritas_country" && ev.newValue) {
+        setCountryCodeState(ev.newValue);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+
     let cancelled = false;
     const wakeTimer = setTimeout(() => {
       if (!cancelled) setBackendStatus((prev) => (prev === "checking" ? "waking" : prev));
@@ -79,7 +99,6 @@ export function GlobalProvider({ children }: { children: React.ReactNode }) {
       })
       .finally(() => clearTimeout(wakeTimer));
 
-    // Fetch global country directory
     fetch(`${API_BASE}/api/v1/jurisdictions`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -90,6 +109,7 @@ export function GlobalProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
       clearTimeout(wakeTimer);
+      window.removeEventListener("storage", onStorage);
     };
   }, []);
 
@@ -112,17 +132,31 @@ export function GlobalProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {});
   }, [countryCode]);
 
-  const setCountryCode = (code: string) => {
+  const setCountryCode = useCallback((code: string) => {
     setCountryCodeState(code);
-    localStorage.setItem("veritas_country", code);
-  };
+    try {
+      localStorage.setItem("veritas_country", code);
+    } catch {
+      // ignore
+    }
+  }, []);
 
-  const setLang = (l: LangCode) => {
+  const setLang = useCallback((l: LangCode) => {
     setLangState(l);
-    localStorage.setItem("veritas_lang", l);
-  };
+    try {
+      localStorage.setItem("veritas_lang", l);
+    } catch {
+      // ignore
+    }
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = l;
+    }
+  }, []);
 
-  const t = (key: string) => TRANSLATIONS[lang]?.[key] || TRANSLATIONS.en[key] || key;
+  const t = useCallback(
+    (key: string) => TRANSLATIONS[lang]?.[key] || TRANSLATIONS.en[key] || key,
+    [lang]
+  );
 
   return (
     <GlobalContext.Provider

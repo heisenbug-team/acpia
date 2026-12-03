@@ -24,44 +24,84 @@ function SealContent() {
   const params = useSearchParams();
   const path = params.get("path") || "guardian";
   const mod = params.get("module") || (path === "trace" || path === "civic" ? path : "guard");
-  const { jurisdiction, sourceTimezone, setSourceTimezone } = useGlobal();
+  const { jurisdiction, sourceTimezone, setSourceTimezone, t } = useGlobal();
 
-  const [file, setFile] = useState<File | null>(null);
+  const [results, setResults] = useState<SealResult[]>([]);
   const [sealing, setSealing] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [result, setResult] = useState<SealResult | null>(null);
+  const [currentFilename, setCurrentFilename] = useState<string>("");
+  const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const tzOptions = Array.from(new Set([sourceTimezone, ...COMMON_TIMEZONES].filter(Boolean)));
 
-  const handleFile = async (f: File) => {
-    setFile(f);
+  const persistResults = (items: SealResult[]) => {
+    sessionStorage.setItem("seal_results", JSON.stringify(items));
+    if (items[0]) {
+      sessionStorage.setItem("seal_result", JSON.stringify(items[0]));
+    } else {
+      sessionStorage.removeItem("seal_result");
+    }
+    sessionStorage.setItem("seal_path", path);
+    sessionStorage.setItem("seal_module", mod);
+  };
+
+  const handleFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+
+    setError(null);
     setSealing(true);
     setProgress(0);
 
-    const interval = setInterval(() => {
-      setProgress((p) => Math.min(p + Math.random() * 20, 92));
-    }, 75);
+    const newlySealed: SealResult[] = [];
+    try {
+      for (let idx = 0; idx < files.length; idx++) {
+        const f = files[idx];
+        setCurrentFilename(f.name);
+        setProgress(Math.round(((idx + 0.3) / files.length) * 100));
+        const sealed = await sealFile(f, sourceTimezone);
+        newlySealed.push(sealed);
+        setProgress(Math.round(((idx + 1) / files.length) * 100));
+      }
 
-    const sealed = await sealFile(f, sourceTimezone);
-    clearInterval(interval);
-    setProgress(100);
-
-    setTimeout(() => {
-      setResult(sealed);
+      setResults((prev) => {
+        const seen = new Set(prev.map((x) => `${x.filename}:${x.sha256}`));
+        const merged = [...prev];
+        for (const item of newlySealed) {
+          const key = `${item.filename}:${item.sha256}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            merged.push(item);
+          }
+        }
+        persistResults(merged);
+        return merged;
+      });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to compute digital fingerprint.");
+    } finally {
       setSealing(false);
-      sessionStorage.setItem("seal_result", JSON.stringify(sealed));
-      sessionStorage.setItem("seal_path", path);
-      sessionStorage.setItem("seal_module", mod);
-    }, 300);
+      setCurrentFilename("");
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  };
+
+  const removeResult = (idx: number) => {
+    setResults((prev) => {
+      const next = prev.filter((_, i) => i !== idx);
+      persistResults(next);
+      return next;
+    });
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(false);
-    const f = e.dataTransfer.files[0];
-    if (f && !result) handleFile(f);
+    if (e.dataTransfer.files?.length) {
+      handleFiles(e.dataTransfer.files);
+    }
   };
 
   const primaryEmergency = jurisdiction.emergency_contacts[0];
@@ -73,22 +113,22 @@ function SealContent() {
           <div className="step-tracker">
             <div className="step-item completed">
               <div className="step-circle">✓</div>
-              <span>Situation</span>
+              <span>{t("step1Label")}</span>
             </div>
             <div className="step-line completed" />
             <div className="step-item completed">
               <div className="step-circle">✓</div>
-              <span>Preserve</span>
+              <span>{t("step2Label")}</span>
             </div>
             <div className="step-line completed" />
             <div className="step-item active">
               <div className="step-circle">3</div>
-              <span>Digital Fingerprint</span>
+              <span>{t("step3Label")}</span>
             </div>
             <div className="step-line" />
             <div className="step-item">
               <div className="step-circle">4</div>
-              <span>Certificate</span>
+              <span>{t("step4Label")}</span>
             </div>
           </div>
         </div>
@@ -98,30 +138,32 @@ function SealContent() {
         <div className="step-main-col">
           <div className="step-page-header">
             <button className="btn btn-ghost" onClick={() => router.back()}>
-              ← Back
+              {t("backBtn")}
             </button>
             <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
               <span className="badge badge-info">{mod.toUpperCase()}</span>
-              <span className="badge badge-gold">Step 3 of 4</span>
+              <span className="badge badge-gold">3 / 4</span>
             </div>
           </div>
 
           <div className="step-icon-row">
             <span className="step-icon-large">🔬</span>
             <h1 className="step-main-heading">
-              {!file ? "Create Digital Fingerprint" : sealing ? "Computing Fingerprint..." : "Evidence Fingerprinted & Sealed"}
+              {sealing
+                ? t("sealHeadingBusy")
+                : results.length > 0
+                  ? t("sealHeadingDone")
+                  : t("sealHeadingEmpty")}
             </h1>
           </div>
           <p className="step-main-desc">
-            {!result
-              ? "Your browser computes an immutable SHA-256 cryptographic hash and previews local metadata without sending your file to any server."
-              : "The digital fingerprint has been generated with your captured IANA source timezone."}
+            {results.length === 0 ? t("sealDescEmpty") : t("sealDescDone")}
           </p>
 
           {/* Source Timezone Capture */}
           <div className="form-group" style={{ background: "var(--gray-50)", border: "var(--border)", borderRadius: "var(--radius-sm)", padding: "12px 16px", marginBottom: "18px" }}>
             <label className="form-label" style={{ marginBottom: "4px" }}>
-              🕒 Captured Source Timezone (IANA — used for cross-border UTC normalization)
+              🕒 {t("sealTzLabel")}
             </label>
             <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
               <select
@@ -135,12 +177,22 @@ function SealContent() {
                 ))}
               </select>
               <span style={{ fontSize: "0.75rem", color: "var(--gray-600)" }}>
-                Auto-detected from device clock. Ensures chat/CSV timestamps normalize accurately to UTC.
+                {t("sealTzHint")}
               </span>
             </div>
           </div>
 
-          {!file && !result && (
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            style={{ display: "none" }}
+            onChange={(e) => e.target.files?.length && handleFiles(e.target.files)}
+          />
+
+          {error && <div className="alert alert-danger">{error}</div>}
+
+          {results.length === 0 && !sealing && (
             <div>
               <div
                 id="seal-dropzone"
@@ -150,117 +202,121 @@ function SealContent() {
                 onClick={() => inputRef.current?.click()}
                 className={`seal-dropzone ${dragOver ? "drag-over" : ""}`}
               >
-                <input
-                  ref={inputRef}
-                  type="file"
-                  style={{ display: "none" }}
-                  onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
-                />
                 <div className="dropzone-icon">🛡️</div>
-                <div className="dropzone-title">Select or drop your evidence file here</div>
-                <div className="dropzone-subtitle">
-                  Zero-storage local execution — the file never leaves this device
-                </div>
-                <button className="btn btn-secondary" style={{ marginTop: "16px", pointerEvents: "none" }}>
-                  Browse Files
+                <div className="dropzone-title">{t("sealDropTitle")}</div>
+                <div className="dropzone-subtitle">{t("sealDropSub")}</div>
+                <button type="button" className="btn btn-secondary" style={{ marginTop: "16px", pointerEvents: "none" }}>
+                  {t("sealBrowseBtn")}
                 </button>
               </div>
 
-              {/* Supported Multi-Format Upload Hints */}
               <div className="card" style={{ marginTop: "16px", padding: "14px 16px", background: "var(--gray-50)" }}>
                 <div style={{ fontWeight: 700, fontSize: "0.8125rem", color: "var(--primary)", marginBottom: "8px" }}>
-                  Supported Evidence Formats &amp; Multi-Platform Exports:
+                  {t("sealFormatsTitle")}
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "8px", fontSize: "0.75rem", color: "var(--gray-700)" }}>
-                  <div><strong>💬 WhatsApp (.txt):</strong> iOS / Android / US chat export</div>
-                  <div><strong>✈️ Telegram (result.json):</strong> Desktop JSON chat export</div>
-                  <div><strong>🎮 Discord (.json):</strong> Channel / DM JSON export</div>
-                  <div><strong>📧 Email (.eml):</strong> Raw email with DKIM/SPF headers</div>
-                  <div><strong>💳 PayNow / Bank (.csv):</strong> Payment &amp; transfer ledger</div>
-                  <div><strong>🖼️ Screenshots / Photos:</strong> PNG / JPG / WebP (EXIF + ELA)</div>
+                  <div><strong>💬 WhatsApp (.txt):</strong> iOS / Android / US</div>
+                  <div><strong>✈️ Telegram (result.json):</strong> Desktop JSON</div>
+                  <div><strong>🎮 Discord (.json):</strong> Channel / DM JSON</div>
+                  <div><strong>📧 Email (.eml):</strong> DKIM / SPF headers</div>
+                  <div><strong>💳 PayNow / Bank (.csv):</strong> FX &amp; Ledger</div>
+                  <div><strong>🖼️ PNG / JPG / WebP:</strong> EXIF + ELA</div>
                 </div>
               </div>
             </div>
           )}
 
-          {sealing && file && (
-            <div className="sealing-progress-block">
-              <div className="sealing-filename">{file.name}</div>
-              <div className="sealing-meta">{formatSize(file.size)} · SHA-256 · {sourceTimezone}</div>
+          {sealing && (
+            <div className="sealing-progress-block" style={{ marginBottom: "16px" }}>
+              <div className="sealing-filename">{currentFilename}</div>
+              <div className="sealing-meta">SHA-256 · {sourceTimezone}</div>
               <div className="sealing-bar-track">
                 <div className="sealing-bar-fill" style={{ width: `${progress}%` }} />
               </div>
-              <div className="mono sealing-percent">Computing local digest: {Math.round(progress)}%</div>
+              <div className="mono sealing-percent">{Math.round(progress)}%</div>
             </div>
           )}
 
-          {result && !sealing && (
+          {results.length > 0 && !sealing && (
             <div>
-              <div className="seal-result-success">
+              <div className="seal-result-success" style={{ marginBottom: "16px" }}>
                 <span className="seal-success-icon">✅</span>
-                <div>
-                  <div style={{ fontWeight: 700, color: "var(--success)", fontSize: "1rem" }}>Evidence Successfully Fingerprinted</div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 700, color: "var(--success)", fontSize: "1rem" }}>
+                    {results.length} Artifact{results.length !== 1 ? "s" : ""} Fingerprinted
+                  </div>
                   <div style={{ fontSize: "0.8125rem", color: "var(--gray-600)" }}>
-                    Sealed at {new Date(result.sealedAt).toLocaleString()} ({result.sourceTimezone})
+                    {sourceTimezone} · SHA-256
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => inputRef.current?.click()}
+                >
+                  {t("sealAddMoreBtn")}
+                </button>
               </div>
 
-              <div className="table-container" style={{ marginBottom: "16px" }}>
-                <table className="data-table">
-                  <tbody>
-                    <tr>
-                      <th style={{ width: "170px" }}>File Name</th>
-                      <td><strong>{result.filename}</strong></td>
-                    </tr>
-                    <tr>
-                      <th>File Size</th>
-                      <td>{formatSize(result.sizeBytes)} ({result.sizeBytes} bytes)</td>
-                    </tr>
-                    <tr>
-                      <th>MIME Type</th>
-                      <td><code>{result.mimeType}</code></td>
-                    </tr>
-                    <tr>
-                      <th>Source Timezone</th>
-                      <td><code>{result.sourceTimezone}</code></td>
-                    </tr>
-                    <tr>
-                      <th>Timestamp (UTC)</th>
-                      <td>{new Date(result.sealedAt).toUTCString()}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginBottom: "20px" }}>
+                {results.map((r, idx) => (
+                  <div
+                    key={`${r.filename}-${r.sha256}-${idx}`}
+                    className="card"
+                    style={{ padding: "14px 16px", background: "var(--gray-50)" }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px", marginBottom: "8px", flexWrap: "wrap" }}>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: "0.9375rem", color: "var(--primary)", wordBreak: "break-all" }}>
+                          {idx + 1}. {r.filename}
+                        </div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--gray-600)" }}>
+                          {formatSize(r.sizeBytes)} · <code>{r.mimeType}</code> · <code>{r.sourceTimezone}</code>
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                        <span className="badge badge-success">✓ SHA-256</span>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => removeResult(idx)}
+                          style={{ padding: "2px 8px", fontSize: "0.72rem", color: "var(--danger)" }}
+                        >
+                          {t("sealRemoveFile")}
+                        </button>
+                      </div>
+                    </div>
 
-              {/* Client-Side Pre-Triage Preview */}
-              {result.preTriage && (
-                <div className="alert alert-info" style={{ marginBottom: "16px", fontSize: "0.8125rem" }}>
-                  <strong>🔬 Browser Pre-Triage Preview ({result.preTriage.detectedFormat}):</strong>
-                  <div style={{ marginTop: "4px" }}>
-                    {result.preTriage.dimensions && <span>Dimensions: <code>{result.preTriage.dimensions}</code> ({result.preTriage.aspectRatio}) · </span>}
-                    {result.preTriage.hasExifHeader !== undefined && (
-                      <span>EXIF Header: <strong>{result.preTriage.hasExifHeader ? "Present" : "Absent"}</strong> · </span>
+                    {r.preTriage && (
+                      <div className="alert alert-info" style={{ marginBottom: "8px", padding: "8px 12px", fontSize: "0.75rem" }}>
+                        <strong>🔬 Pre-Triage ({r.preTriage.detectedFormat}):</strong>{" "}
+                        {r.preTriage.dimensions && <span><code>{r.preTriage.dimensions}</code> ({r.preTriage.aspectRatio}) · </span>}
+                        {r.preTriage.hasExifHeader !== undefined && (
+                          <span>EXIF: <strong>{r.preTriage.hasExifHeader ? "Present" : "Absent"}</strong> · </span>
+                        )}
+                        {r.preTriage.lineCount !== undefined && (
+                          <span>Rows/Lines: <strong>{r.preTriage.lineCount}</strong> · </span>
+                        )}
+                        {r.preTriage.note}
+                      </div>
                     )}
-                    {result.preTriage.note}
-                  </div>
-                </div>
-              )}
 
-              <div style={{ marginBottom: "20px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                  <label className="form-label" style={{ margin: 0 }}>SHA-256 Digital Fingerprint</label>
-                  <span className="badge badge-success">✓ Local Seal Valid</span>
-                </div>
-                <div className="hash-container">{formatHash(result.sha256)}</div>
+                    <div className="hash-container" style={{ fontSize: "0.72rem" }}>
+                      {formatHash(r.sha256)}
+                    </div>
+                  </div>
+                ))}
               </div>
 
               <button
                 id="continue-to-certificate"
                 className="btn btn-primary btn-block btn-lg"
-                onClick={() => router.push(`/certificate?path=${path}&module=${mod}`)}
+                onClick={() => {
+                  persistResults(results);
+                  router.push(`/certificate?path=${path}&module=${mod}`);
+                }}
               >
-                Continue to Finalize Certificate (Step 4) →
+                {t("sealContinueCert")} ({results.length})
               </button>
             </div>
           )}
@@ -270,10 +326,10 @@ function SealContent() {
           <div className="step-help-card">
             <div className="step-help-header">
               <span>🏛️</span>
-              <h4>Legal Validity ({jurisdiction.code})</h4>
+              <h4>{jurisdiction.code} · {jurisdiction.country_name}</h4>
             </div>
             <p style={{ fontSize: "0.8125rem", color: "var(--gray-600)", lineHeight: 1.55, margin: 0 }}>
-              <strong>{jurisdiction.country_name}:</strong> {jurisdiction.admissibility_clause}
+              {jurisdiction.admissibility_clause}
             </p>
           </div>
 
@@ -281,7 +337,7 @@ function SealContent() {
             <div className="step-help-card step-help-emergency">
               <div className="step-help-header">
                 <span>📞</span>
-                <h4>Local Emergency ({jurisdiction.code})</h4>
+                <h4>{t("supportHelplines")} ({jurisdiction.code})</h4>
               </div>
               {jurisdiction.emergency_contacts.slice(0, 3).map((c) => (
                 <a key={c.name} href={c.href} className="step-emergency-link">

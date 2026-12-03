@@ -2,29 +2,66 @@
 import { Shell } from "../components/Shell";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { API_BASE, MODULE_META } from "@/lib/global";
+import { API_BASE, MODULE_META, getModuleBadgeStyle } from "@/lib/global";
+import { getAuthHeaders } from "@/lib/auth";
+import { useConsole } from "../components/ConsoleProvider";
+
+interface CaseListItem {
+  id: string;
+  reference: string;
+  title: string;
+  status: string;
+  module?: string;
+  case_type?: string;
+  jurisdiction_code?: string;
+  language_tags?: string[];
+  evidence_count?: number;
+  leads_pending?: number;
+}
+
+interface DisputeCreateResult {
+  case_reference: string;
+  complainant_code: string;
+  respondent_code: string;
+}
 
 export default function CasesList() {
   const router = useRouter();
-  const [cases, setCases] = useState<any[]>([]);
+  const { jurisdictions, countryCode, t } = useConsole();
+  const [cases, setCases] = useState<CaseListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [moduleFilter, setModuleFilter] = useState<string>("all");
 
+  // Standard Case Creation Modal (POST /api/v1/cases)
+  const [showNewCaseForm, setShowNewCaseForm] = useState(false);
+  const [newCaseTitle, setNewCaseTitle] = useState("");
+  const [newCaseModule, setNewCaseModule] = useState("guard");
+  const [newCaseJurisdiction, setNewCaseJurisdiction] = useState(countryCode || "SG");
+  const [creatingCase, setCreatingCase] = useState(false);
+  const [newCaseError, setNewCaseError] = useState<string | null>(null);
+
+  // Dual-Blind Dispute Modal (POST /api/v1/disputes)
   const [showDisputeForm, setShowDisputeForm] = useState(false);
   const [disputeTitle, setDisputeTitle] = useState("");
   const [disputeScope, setDisputeScope] = useState("");
   const [disputeModule, setDisputeModule] = useState("fair");
-  const [disputeJurisdiction, setDisputeJurisdiction] = useState("SG");
-  const [disputeResult, setDisputeResult] = useState<any>(null);
+  const [disputeJurisdiction, setDisputeJurisdiction] = useState(countryCode || "SG");
+  const [disputeResult, setDisputeResult] = useState<DisputeCreateResult | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (countryCode) {
+      setNewCaseJurisdiction(countryCode);
+      setDisputeJurisdiction(countryCode);
+    }
+  }, [countryCode]);
+
   const fetchCases = async () => {
     try {
-      const token = localStorage.getItem("acpia_token");
       const res = await fetch(`${API_BASE}/api/v1/cases`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: getAuthHeaders(),
       });
       if (res.ok) setCases(await res.json());
     } finally {
@@ -36,16 +73,51 @@ export default function CasesList() {
     fetchCases();
   }, []);
 
+  const createStandardCase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCaseTitle.trim()) {
+      setNewCaseError("Investigation case title is required.");
+      return;
+    }
+    setCreatingCase(true);
+    setNewCaseError(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/cases`, {
+        method: "POST",
+        headers: {
+          ...getAuthHeaders(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          title: newCaseTitle.trim(),
+          module: newCaseModule,
+          jurisdiction_code: newCaseJurisdiction,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body.detail || `Failed to create case (${res.status})`);
+      }
+      await fetchCases();
+      setShowNewCaseForm(false);
+      setNewCaseTitle("");
+      router.push(`/cases/${body.id}`);
+    } catch (err: unknown) {
+      setNewCaseError(err instanceof Error ? err.message : "Could not create investigation case.");
+    } finally {
+      setCreatingCase(false);
+    }
+  };
+
   const openDispute = async () => {
     if (!disputeTitle || !disputeScope) return;
     setCreating(true);
     setError(null);
     try {
-      const token = localStorage.getItem("acpia_token");
       const res = await fetch(`${API_BASE}/api/v1/disputes`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${token}`,
+          ...getAuthHeaders(),
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -61,8 +133,8 @@ export default function CasesList() {
       }
       setDisputeResult(await res.json());
       fetchCases();
-    } catch (e: any) {
-      setError(e.message || "Failed to initialize dispute.");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to initialize dispute.");
     } finally {
       setCreating(false);
     }
@@ -85,21 +157,127 @@ export default function CasesList() {
     return matchesSearch && matchesModule;
   });
 
+  const renderJurisdictionOptions = () => {
+    if (jurisdictions.length > 0) {
+      return jurisdictions.map((j) => (
+        <option key={j.code} value={j.code}>
+          {j.country_name} ({j.code})
+        </option>
+      ));
+    }
+    return (
+      <>
+        <option value="GLOBAL">Global (ISO/IEC 27037)</option>
+        <option value="SG">Singapore (Evidence Act §35/§116A)</option>
+        <option value="US">United States (FRE 901/902)</option>
+        <option value="GB">United Kingdom (Civil Evidence Act)</option>
+        <option value="EU">European Union (eIDAS / GDPR)</option>
+        <option value="IN">India (BSA §63)</option>
+        <option value="AU">Australia (Evidence Act §146)</option>
+        <option value="MY">Malaysia (Evidence Act §90A)</option>
+      </>
+    );
+  };
+
   return (
-    <Shell title="Active Forensic Cases">
+    <Shell title={t("activeCases")}>
       <div className="page-header">
         <div>
-          <h1>Active Forensic Cases Ledger</h1>
-          <p>Complete custody ledger across GUARD, FAIR, TRACE, and CIVIC investigations.</p>
+          <h1>{t("casesHeading")}</h1>
+          <p>{t("casesSubtitle")}</p>
         </div>
-        <div style={{ display: "flex", gap: "10px" }}>
+        <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+          <button
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              setNewCaseError(null);
+              setShowNewCaseForm(true);
+            }}
+          >
+            + {t("newCaseBtn")}
+          </button>
           <button className="btn btn-gold btn-sm" onClick={() => setShowDisputeForm(true)}>
-            ⚖️ Open Dual-Blind Dispute (FAIR / TRACE / CIVIC)
+            ⚖️ {t("openDisputeBtn")}
           </button>
         </div>
       </div>
 
       <div className="page-body">
+        {/* New Investigation Case Modal */}
+        {showNewCaseForm && (
+          <div className="modal-overlay" onClick={() => setShowNewCaseForm(false)}>
+            <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <h2>📁 {t("newCaseBtn")}</h2>
+                <button className="btn-signout" onClick={() => setShowNewCaseForm(false)}>✕</button>
+              </div>
+              <form onSubmit={createStandardCase}>
+                <div className="modal-body">
+                  <p style={{ fontSize: "0.8125rem", color: "var(--gray-600)", marginBottom: "16px" }}>
+                    Create a forensic investigation workspace across GUARD, FAIR, TRACE, or CIVIC under your target statutory jurisdiction.
+                  </p>
+
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="new-case-title">
+                      Case Title <span style={{ color: "var(--danger)" }}>*</span>
+                    </label>
+                    <input
+                      id="new-case-title"
+                      className="input"
+                      value={newCaseTitle}
+                      onChange={(e) => setNewCaseTitle(e.target.value)}
+                      placeholder="e.g. Suspect WhatsApp grooming escalation — SG"
+                      autoFocus
+                      required
+                    />
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="new-case-module">Investigation Module</label>
+                      <select
+                        id="new-case-module"
+                        className="input"
+                        value={newCaseModule}
+                        onChange={(e) => setNewCaseModule(e.target.value)}
+                      >
+                        <option value="guard">GUARD — Child &amp; Vulnerable Safety</option>
+                        <option value="fair">FAIR — Harassment / Workplace</option>
+                        <option value="trace">TRACE — Financial Fraud &amp; FX</option>
+                        <option value="civic">CIVIC — Marketplace &amp; Rental</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="new-case-jurisdiction">Primary Jurisdiction</label>
+                      <select
+                        id="new-case-jurisdiction"
+                        className="input"
+                        value={newCaseJurisdiction}
+                        onChange={(e) => setNewCaseJurisdiction(e.target.value)}
+                      >
+                        {renderJurisdictionOptions()}
+                      </select>
+                    </div>
+                  </div>
+
+                  {newCaseError && <div className="alert alert-danger" style={{ marginBottom: 0 }}>{newCaseError}</div>}
+                </div>
+
+                <div className="modal-footer">
+                  <button type="button" className="btn btn-ghost" onClick={() => setShowNewCaseForm(false)}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={creatingCase || !newCaseTitle.trim()}>
+                    {creatingCase ? "Creating Case..." : "Create & Open Case →"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Dual-Blind Dispute Modal */}
         {showDisputeForm && (
           <div className="modal-overlay" onClick={resetDisputeForm}>
             <div className="modal-content" onClick={(e) => e.stopPropagation()}>
@@ -127,14 +305,7 @@ export default function CasesList() {
                       <div className="form-group">
                         <label className="form-label">Primary Jurisdiction</label>
                         <select className="input" value={disputeJurisdiction} onChange={(e) => setDisputeJurisdiction(e.target.value)}>
-                          <option value="GLOBAL">Global (ISO/IEC 27037)</option>
-                          <option value="SG">Singapore (Evidence Act §35/§116A)</option>
-                          <option value="US">United States (FRE 901/902)</option>
-                          <option value="GB">United Kingdom (Civil Evidence Act)</option>
-                          <option value="EU">European Union (eIDAS / GDPR)</option>
-                          <option value="IN">India (BSA §63)</option>
-                          <option value="AU">Australia (Evidence Act §146)</option>
-                          <option value="MY">Malaysia (Evidence Act §90A)</option>
+                          {renderJurisdictionOptions()}
                         </select>
                       </div>
                     </div>
@@ -203,21 +374,30 @@ export default function CasesList() {
 
         {/* 4-Module Filter Pills */}
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "16px", alignItems: "center" }}>
-          {(["all", "guard", "fair", "trace", "civic"] as const).map((mod) => (
-            <button
-              key={mod}
-              onClick={() => setModuleFilter(mod)}
-              className={`btn btn-sm ${moduleFilter === mod ? "btn-primary" : "btn-secondary"}`}
-            >
-              {mod === "all" ? "ALL MODULES" : `${MODULE_META[mod].label} (${MODULE_META[mod].desc})`}
-            </button>
-          ))}
+          {(["all", "guard", "fair", "trace", "civic"] as const).map((mod) => {
+            const active = moduleFilter === mod;
+            const meta = mod !== "all" ? MODULE_META[mod] : null;
+            return (
+              <button
+                key={mod}
+                onClick={() => setModuleFilter(mod)}
+                className={`btn btn-sm ${active ? "btn-primary" : "btn-secondary"}`}
+                style={
+                  active && meta
+                    ? { background: meta.color, borderColor: meta.color, color: "#fff" }
+                    : undefined
+                }
+              >
+                {mod === "all" ? t("allModules") : `${meta?.label} (${meta?.desc})`}
+              </button>
+            );
+          })}
         </div>
 
         <div className="card">
           <div className="card-header" style={{ display: "flex", alignItems: "center", gap: "12px", width: "100%", justifyContent: "space-between", flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <h2>Registered Case Ledgers</h2>
+              <h2>{t("registeredLedgers")}</h2>
               <span className="badge badge-info">{filtered.length} Cases</span>
             </div>
             <div style={{ minWidth: "200px", flex: "1 1 200px", maxWidth: "340px" }}>
@@ -263,7 +443,9 @@ export default function CasesList() {
                         <td style={{ fontWeight: 600 }}>{c.title}</td>
                         <td>
                           <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
-                            <span className={`badge ${mod === "guard" ? "badge-guard" : "badge-fair"}`}>{mod.toUpperCase()}</span>
+                            <span className="badge" style={getModuleBadgeStyle(mod)}>
+                              {mod.toUpperCase()}
+                            </span>
                             {langs.map((lt) => (
                               <span key={lt} className="badge badge-gold" style={{ fontSize: "0.625rem" }}>{lt}</span>
                             ))}
@@ -279,7 +461,7 @@ export default function CasesList() {
                         </td>
                         <td><strong>{c.evidence_count} artifacts</strong></td>
                         <td>
-                          {c.leads_pending > 0 ? (
+                          {(c.leads_pending ?? 0) > 0 ? (
                             <span className="badge badge-danger">{c.leads_pending} Pending</span>
                           ) : (
                             <span className="badge badge-success">✓ Clear</span>

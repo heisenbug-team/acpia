@@ -1,6 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { API_BASE, formatDualTimestamp } from "@/lib/global";
+import { getAuthHeaders } from "@/lib/auth";
 
 interface Indicator {
   kind: string;
@@ -9,7 +10,7 @@ interface Indicator {
   severity: string;
 }
 
-interface Evidence {
+export interface Evidence {
   id: string;
   filename: string;
   mime_type: string;
@@ -21,7 +22,7 @@ interface Evidence {
   processed?: boolean;
   description?: string | null;
   ocr_text?: string | null;
-  exif?: Record<string, any>;
+  exif?: Record<string, unknown>;
   submitter_role?: string | null;
   source_timezone?: string | null;
   claimed_at?: string | null;
@@ -45,23 +46,274 @@ interface Evidence {
   };
 }
 
+function parseCsvRows(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(cell.trim());
+      cell = "";
+    } else if (ch === "\n") {
+      row.push(cell.trim());
+      if (row.some((v) => v.length > 0)) rows.push(row);
+      row = [];
+      cell = "";
+    } else if (ch !== "\r") {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell.trim());
+    if (row.some((v) => v.length > 0)) rows.push(row);
+  }
+  return rows;
+}
+
 export function EvidenceTile({ e, onRevealed }: { e: Evidence; onRevealed: () => void }) {
   const [showEla, setShowEla] = useState(false);
+  const [revealing, setRevealing] = useState(false);
+  const [revealError, setRevealError] = useState<string | null>(null);
+  const [storagePath, setStoragePath] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return sessionStorage.getItem(`veritas_revealed_${e.id}`);
+  });
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewText, setPreviewText] = useState<string | null>(null);
 
   const indicators = e.authenticity_indicators || [];
   const exifKeys = Object.keys(e.exif || {});
   const editorTags = e.editor_tags || [];
   const resProf = e.resolution_profile || {};
   const hasForensics = Boolean(e.ela_heatmap_data_url || editorTags.length > 0 || resProf.width);
-  const hasAiResults = e.processed && (e.description || e.ocr_text || e.relevance != null || exifKeys.length > 0 || hasForensics);
+  const hasAiResults =
+    e.processed && (e.description || e.ocr_text || e.relevance != null || exifKeys.length > 0 || hasForensics);
   const claimedDual = e.claimed_at ? formatDualTimestamp(e.claimed_at) : null;
 
-  const reveal = async () => {
-    await fetch(`${API_BASE}/api/v1/evidence/${e.id}/reveal`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${localStorage.getItem("acpia_token")}` },
-    });
-    onRevealed();
+  const lowerName = (e.filename || "").toLowerCase();
+  const isImage = (e.mime_type || "").startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(lowerName);
+  const isJson = e.mime_type === "application/json" || lowerName.endsWith(".json");
+  const isCsv = e.mime_type === "text/csv" || e.mime_type === "application/csv" || lowerName.endsWith(".csv");
+  const isText =
+    (e.mime_type || "").startsWith("text/") ||
+    e.mime_type === "message/rfc822" ||
+    lowerName.endsWith(".txt") ||
+    lowerName.endsWith(".eml") ||
+    lowerName.endsWith(".log");
+
+  const isHttpUrl = Boolean(storagePath && /^https?:\/\//i.test(storagePath));
+  const isLocalScheme = Boolean(storagePath && storagePath.startsWith("local://"));
+
+  const loadTextPreview = async (url: string) => {
+    setPreviewLoading(true);
+    setPreviewError(null);
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`Failed to fetch artifact preview (${resp.status})`);
+      const txt = await resp.text();
+      setPreviewText(txt.slice(0, 150_000));
+    } catch (err: unknown) {
+      setPreviewError(err instanceof Error ? err.message : "Could not load artifact text preview.");
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (viewerOpen && isHttpUrl && storagePath && (isText || isCsv || isJson) && previewText === null && !previewLoading) {
+      loadTextPreview(storagePath);
+    }
+  }, [viewerOpen, isHttpUrl, storagePath, isText, isCsv, isJson, previewText, previewLoading]);
+
+  const reveal = async (openModalAfter = true) => {
+    setRevealing(true);
+    setRevealError(null);
+    setPreviewError(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/evidence/${e.id}/reveal`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body.detail || `Access denied or failed (${res.status})`);
+      }
+      const returnedPath = typeof body.storage_path === "string" ? body.storage_path : "";
+      setStoragePath(returnedPath);
+      try {
+        sessionStorage.setItem(`veritas_revealed_${e.id}`, returnedPath);
+      } catch {
+        // ignore quota errors
+      }
+      setPreviewText(null);
+      if (openModalAfter) {
+        setViewerOpen(true);
+      }
+      onRevealed();
+    } catch (err: unknown) {
+      setRevealError(err instanceof Error ? err.message : "Failed to reveal evidence artifact.");
+    } finally {
+      setRevealing(false);
+    }
+  };
+
+  const openViewer = () => {
+    if (storagePath !== null) {
+      setViewerOpen(true);
+    } else {
+      reveal(true);
+    }
+  };
+
+  const renderModalPreview = () => {
+    if (previewLoading) {
+      return <p style={{ color: "var(--gray-500)", padding: "20px 0" }}>Loading artifact payload...</p>;
+    }
+    if (previewError) {
+      return <div className="alert alert-danger">{previewError}</div>;
+    }
+    if (storagePath === "") {
+      return (
+        <div className="alert alert-info" style={{ marginBottom: 0 }}>
+          <strong>Hash-Only Zero-Storage Artifact</strong>
+          <div style={{ marginTop: "4px", fontSize: "0.8125rem" }}>
+            This artifact was sealed via browser SHA-256 without uploading its raw payload to cloud storage.
+            Upload the physical file via <strong>+ Add File</strong> (matching SHA-256{" "}
+            <code>{e.sha256.slice(0, 16)}...</code>) to enable payload preview.
+          </div>
+        </div>
+      );
+    }
+    if (isLocalScheme) {
+      return (
+        <div className="alert alert-warning" style={{ marginBottom: 0 }}>
+          <strong>Private Development Storage Artifact</strong>
+          <div style={{ marginTop: "4px", fontSize: "0.8125rem" }}>
+            This artifact was stored in the backend&apos;s private fallback store and is not directly exposed over a public URL.
+          </div>
+        </div>
+      );
+    }
+    if (!isHttpUrl || !storagePath) {
+      return (
+        <div className="alert alert-warning" style={{ marginBottom: 0 }}>
+          Artifact storage location is unavailable. Click <strong>Re-log Reveal &amp; Refresh</strong> below to re-fetch from the server.
+        </div>
+      );
+    }
+
+    if (isImage) {
+      return (
+        <div style={{ textAlign: "center", background: "var(--gray-50)", padding: "12px", borderRadius: "var(--radius-sm)", border: "var(--border)" }}>
+          <img
+            src={storagePath}
+            alt={e.filename}
+            style={{ maxWidth: "100%", maxHeight: "60vh", objectFit: "contain", borderRadius: "4px" }}
+          />
+        </div>
+      );
+    }
+
+    if (isJson && previewText !== null) {
+      let formatted = previewText;
+      try {
+        formatted = JSON.stringify(JSON.parse(previewText), null, 2);
+      } catch {
+        // leave raw if truncated or invalid JSON
+      }
+      return (
+        <pre
+          className="mono"
+          style={{
+            background: "var(--gray-50)",
+            border: "var(--border)",
+            borderRadius: "var(--radius-sm)",
+            padding: "12px",
+            fontSize: "0.75rem",
+            maxHeight: "55vh",
+            overflow: "auto",
+            whiteSpace: "pre-wrap",
+          }}
+        >
+          {formatted}
+        </pre>
+      );
+    }
+
+    if (isCsv && previewText !== null) {
+      const rows = parseCsvRows(previewText);
+      const headers = rows[0] || [];
+      const dataRows = rows.slice(1, 101);
+      return (
+        <div className="table-container" style={{ maxHeight: "55vh", overflow: "auto" }}>
+          <table className="data-table" style={{ fontSize: "0.75rem" }}>
+            <thead>
+              <tr>
+                {headers.map((h, i) => (
+                  <th key={i}>{h || `Col ${i + 1}`}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {dataRows.map((r, rIdx) => (
+                <tr key={rIdx} style={{ cursor: "default" }}>
+                  {headers.map((_, cIdx) => (
+                    <td key={cIdx}>{r[cIdx] ?? ""}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {rows.length > 101 && (
+            <div style={{ padding: "8px 12px", fontSize: "0.72rem", color: "var(--gray-500)" }}>
+              Showing first 100 of {rows.length - 1} rows.
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (isText && previewText !== null) {
+      return (
+        <pre
+          className="mono"
+          style={{
+            background: "var(--gray-50)",
+            border: "var(--border)",
+            borderRadius: "var(--radius-sm)",
+            padding: "12px",
+            fontSize: "0.75rem",
+            maxHeight: "55vh",
+            overflow: "auto",
+            whiteSpace: "pre-wrap",
+          }}
+        >
+          {previewText}
+        </pre>
+      );
+    }
+
+    return (
+      <div className="alert alert-info" style={{ marginBottom: 0 }}>
+        Binary / document format (<code>{e.mime_type}</code>). Use the secure link below to open or download the artifact.
+      </div>
+    );
   };
 
   return (
@@ -70,7 +322,7 @@ export function EvidenceTile({ e, onRevealed }: { e: Evidence; onRevealed: () =>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "8px", gap: "8px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
           <span style={{ fontSize: "1.5rem" }}>
-            {e.mime_type?.startsWith("image") ? "🖼️" : e.mime_type?.startsWith("video") ? "🎬" : e.mime_type?.startsWith("text") || e.filename.endsWith(".json") || e.filename.endsWith(".eml") || e.filename.endsWith(".csv") ? "💬" : "📄"}
+            {isImage ? "🖼️" : e.mime_type?.startsWith("video") ? "🎬" : isText || isJson || isCsv ? "💬" : "📄"}
           </span>
           <div>
             <div style={{ fontWeight: 700, fontSize: "0.875rem", color: "var(--gray-900)", wordBreak: "break-all" }}>
@@ -236,7 +488,7 @@ export function EvidenceTile({ e, onRevealed }: { e: Evidence; onRevealed: () =>
           {exifKeys.length > 0 && (
             <div style={{ fontSize: "0.6875rem", color: "var(--gray-600)" }}>
               <strong>Metadata:</strong>{" "}
-              {exifKeys.slice(0, 4).map((k) => `${k}: ${String((e.exif as Record<string, any>)[k]).slice(0, 20)}`).join(" • ")}
+              {exifKeys.slice(0, 4).map((k) => `${k}: ${String((e.exif as Record<string, unknown>)[k]).slice(0, 20)}`).join(" • ")}
               {exifKeys.length > 4 && ` (+${exifKeys.length - 4} more)`}
             </div>
           )}
@@ -249,19 +501,78 @@ export function EvidenceTile({ e, onRevealed }: { e: Evidence; onRevealed: () =>
         </div>
       )}
 
-      <div style={{ marginTop: "auto", paddingTop: "8px", borderTop: "var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      {revealError && (
+        <div className="alert alert-danger" style={{ fontSize: "0.75rem", padding: "6px 10px", marginBottom: "8px" }}>
+          {revealError}
+        </div>
+      )}
+
+      <div style={{ marginTop: "auto", paddingTop: "8px", borderTop: "var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
         <span style={{ fontSize: "0.6875rem", color: "var(--gray-500)" }}>
           {e.revealed_count > 0 ? `👁️ Viewed ${e.revealed_count}×` : "🔒 Unrevealed Payload"}
         </span>
 
         {e.revealed_count === 0 ? (
-          <button className="btn btn-secondary btn-sm" onClick={reveal}>
-            Reveal (Logs Access)
+          <button className="btn btn-secondary btn-sm" onClick={() => reveal(true)} disabled={revealing}>
+            {revealing ? "Revealing..." : "Reveal (Logs Access)"}
           </button>
         ) : (
-          <span className="badge badge-neutral">Audited</span>
+          <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+            <span className="badge badge-neutral">Audited</span>
+            <button className="btn btn-primary btn-sm" onClick={openViewer} disabled={revealing}>
+              {revealing ? "Loading..." : "View Artifact"}
+            </button>
+          </div>
         )}
       </div>
+
+      {/* Revealed Artifact Viewer Modal */}
+      {viewerOpen && (
+        <div className="modal-overlay" onClick={() => setViewerOpen(false)}>
+          <div className="modal-content" style={{ width: "820px", maxWidth: "95vw" }} onClick={(ev) => ev.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ minWidth: 0 }}>
+                <h2 style={{ wordBreak: "break-all" }}>🔍 {e.filename}</h2>
+                <div style={{ fontSize: "0.75rem", opacity: 0.85 }}>
+                  {e.mime_type} &bull; {(e.size_bytes / 1024).toFixed(1)} KB &bull; Revealed {e.revealed_count}×
+                </div>
+              </div>
+              <button className="btn-signout" onClick={() => setViewerOpen(false)}>✕ Close</button>
+            </div>
+
+            <div className="modal-body">
+              <div className="hash" style={{ background: "var(--gray-50)", border: "var(--border)", borderRadius: "var(--radius-sm)", padding: "8px 12px", marginBottom: "14px", fontSize: "0.72rem" }}>
+                <strong>SHA-256:</strong> {e.sha256}
+              </div>
+              {renderModalPreview()}
+            </div>
+
+            <div className="modal-footer">
+              <button
+                className="btn btn-ghost btn-sm"
+                onClick={() => reveal(false)}
+                disabled={revealing}
+                title="Re-log reveal access and refresh storage reference"
+              >
+                {revealing ? "Refreshing..." : "↻ Refresh Access (Logs View)"}
+              </button>
+              {isHttpUrl && storagePath && (
+                <a
+                  href={storagePath}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary btn-sm"
+                >
+                  Open Artifact ↗
+                </a>
+              )}
+              <button className="btn btn-secondary btn-sm" onClick={() => setViewerOpen(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,23 +1,59 @@
 "use client";
 import { Shell } from "../components/Shell";
+import { CustodyLedger, type CustodyEntry } from "../components/CustodyLedger";
 import { useEffect, useState } from "react";
-
-import { API_BASE } from "@/lib/global";
+import { API_BASE, formatDualTimestamp } from "@/lib/global";
+import { getAuthHeaders } from "@/lib/auth";
 
 const API = API_BASE;
 
+interface AuditCaseOption {
+  id: string;
+  reference: string;
+  title: string;
+}
+
+interface AuditReport {
+  chain: {
+    intact: boolean;
+    entries: number;
+    first_at?: string | null;
+    last_at?: string | null;
+    head?: string;
+    broken_at?: number;
+    reason?: string;
+  };
+  ai_written_findings: number;
+  human_decisions: number;
+  confirmed: number;
+  rejected_or_dismissed: number;
+  confirm_ratio: number | null;
+  flag_high_confirm_ratio?: boolean;
+  per_investigator?: Array<{
+    username: string;
+    confirmed: number;
+    total: number;
+    ratio: number;
+  }>;
+}
+
 export default function AuditorPage() {
-  const [cases, setCases] = useState<any[]>([]);
+  const [cases, setCases] = useState<AuditCaseOption[]>([]);
   const [caseId, setCaseId] = useState<string>("");
-  const [audit, setAudit] = useState<any>(null);
+  const [audit, setAudit] = useState<AuditReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [custodyEntries, setCustodyEntries] = useState<CustodyEntry[]>([]);
+  const [custodyLoading, setCustodyLoading] = useState(false);
+  const [custodyError, setCustodyError] = useState<string | null>(null);
+
   useEffect(() => {
-    const token = localStorage.getItem("acpia_token");
-    fetch(`${API}/api/v1/cases`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`${API}/api/v1/cases`, { headers: getAuthHeaders() })
       .then((r) => (r.ok ? r.json() : []))
-      .then(setCases);
+      .then(setCases)
+      .catch(() => {});
   }, []);
 
   const runAudit = async (id: string) => {
@@ -25,10 +61,10 @@ export default function AuditorPage() {
     setLoading(true);
     setError(null);
     setAudit(null);
+    setCustodyEntries([]);
     try {
-      const token = localStorage.getItem("acpia_token");
       const res = await fetch(`${API}/api/v1/cases/${id}/audit`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: getAuthHeaders(),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -39,22 +75,51 @@ export default function AuditorPage() {
         );
       }
       setAudit(await res.json());
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Audit failed.");
     } finally {
       setLoading(false);
     }
   };
 
+  const openCustodyDrawer = async () => {
+    if (!caseId) return;
+    setDrawerOpen(true);
+    setCustodyLoading(true);
+    setCustodyError(null);
+    try {
+      const res = await fetch(`${API}/api/v1/cases/${caseId}/custody`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.detail || "Could not fetch custody ledger.");
+      }
+      setCustodyEntries(await res.json());
+    } catch (err: unknown) {
+      setCustodyError(err instanceof Error ? err.message : "Failed to load custody ledger.");
+    } finally {
+      setCustodyLoading(false);
+    }
+  };
+
+  const firstDual = audit?.chain?.first_at ? formatDualTimestamp(audit.chain.first_at) : null;
+  const lastDual = audit?.chain?.last_at ? formatDualTimestamp(audit.chain.last_at) : null;
+
   return (
     <Shell title="Cryptographic Custody Auditor">
       <div className="page-header">
         <div>
-          <h1>Custody Ledger Verification & Audit Console</h1>
+          <h1>Custody Ledger Verification &amp; Audit Console</h1>
           <p>
             Read-only zero-knowledge inspection. Verifies genesis-to-head cryptographic hash chains and investigator confirm/reject ratios without exposing protected payload content.
           </p>
         </div>
+        {audit && (
+          <button className="btn btn-secondary btn-sm" onClick={openCustodyDrawer}>
+            🔗 Inspect Read-Only Custody Timeline
+          </button>
+        )}
       </div>
 
       <div className="page-body">
@@ -80,7 +145,11 @@ export default function AuditorPage() {
                 {c.reference} &bull; {c.title}
               </button>
             ))}
-            {cases.length === 0 && <span style={{ color: "var(--gray-500)", fontSize: "0.8125rem" }}>No cases available for audit.</span>}
+            {cases.length === 0 && (
+              <span style={{ color: "var(--gray-500)", fontSize: "0.8125rem" }}>
+                No cases available for audit.
+              </span>
+            )}
           </div>
         </div>
 
@@ -115,13 +184,13 @@ export default function AuditorPage() {
                         <tr>
                           <th>Genesis Timestamp</th>
                           <td style={{ fontSize: "0.75rem" }}>
-                            {audit.chain.first_at ? new Date(audit.chain.first_at).toLocaleString() : "—"}
+                            {firstDual ? `${firstDual.local} (${firstDual.utc})` : "—"}
                           </td>
                         </tr>
                         <tr>
                           <th>Head Timestamp</th>
                           <td style={{ fontSize: "0.75rem" }}>
-                            {audit.chain.last_at ? new Date(audit.chain.last_at).toLocaleString() : "—"}
+                            {lastDual ? `${lastDual.local} (${lastDual.utc})` : "—"}
                           </td>
                         </tr>
                         <tr>
@@ -190,7 +259,7 @@ export default function AuditorPage() {
                 </div>
               )}
 
-              {audit.per_investigator?.length > 0 && (
+              {(audit.per_investigator?.length ?? 0) > 0 && (
                 <div>
                   <div style={{ fontWeight: 700, fontSize: "0.75rem", textTransform: "uppercase", color: "var(--gray-600)", marginBottom: "8px" }}>
                     Breakdown by Investigating Officer:
@@ -205,7 +274,7 @@ export default function AuditorPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {audit.per_investigator.map((p: any) => (
+                        {(audit.per_investigator || []).map((p) => (
                           <tr key={p.username}>
                             <td><strong>{p.username}</strong></td>
                             <td>{p.confirmed} / {p.total}</td>
@@ -219,6 +288,26 @@ export default function AuditorPage() {
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* Read-Only Custody Timeline Drawer / Modal */}
+        {drawerOpen && (
+          <div className="modal-overlay" onClick={() => setDrawerOpen(false)}>
+            <div className="modal-content" style={{ width: "900px", maxWidth: "96vw" }} onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <h2>🔗 Read-Only Custody Ledger Timeline</h2>
+                <button className="btn-signout" onClick={() => setDrawerOpen(false)}>✕ Close</button>
+              </div>
+              <div className="modal-body">
+                <CustodyLedger entries={custodyEntries} loading={custodyLoading} error={custodyError} />
+              </div>
+              <div className="modal-footer">
+                <button className="btn btn-secondary btn-sm" onClick={() => setDrawerOpen(false)}>
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         )}

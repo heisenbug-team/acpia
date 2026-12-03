@@ -1,12 +1,15 @@
 "use client";
 import { useEffect, useRef } from "react";
 import cytoscape from "cytoscape";
-// @ts-ignore
 import dagre from "cytoscape-dagre";
 
 cytoscape.use(dagre);
 
-export function KnowledgeGraph({ graphData }: { graphData: { nodes: any[]; edges: any[] } }) {
+interface GraphElement {
+  data: Record<string, unknown>;
+}
+
+export function KnowledgeGraph({ graphData }: { graphData: { nodes: GraphElement[]; edges: GraphElement[] } }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<cytoscape.Core | null>(null);
 
@@ -84,7 +87,7 @@ export function KnowledgeGraph({ graphData }: { graphData: { nodes: any[]; edges
         rankDir: "TB",
         spacingFactor: 1.2,
         animate: true,
-      } as any,
+      } as unknown as cytoscape.LayoutOptions,
     });
 
     cy.on("tap", "node", function (evt) {

@@ -2,40 +2,40 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { API_BASE } from "@/lib/global";
+import { clearAuthSession, getAuthToken, getAuthUser, type AuthUser } from "@/lib/auth";
+import { CONSOLE_LANGUAGES, type ConsoleLangCode } from "@/lib/i18n";
+import { useConsole } from "./ConsoleProvider";
 
 export function Shell({ children, title }: { children: React.ReactNode; title?: string }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [user, setUser] = useState<{ username: string; role: string } | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [activeCountry, setActiveCountry] = useState<string>("SG");
-  const [jurisdictions, setJurisdictions] = useState<any[]>([]);
+
+  const {
+    lang,
+    setLang,
+    t,
+    countryCode,
+    setCountryCode,
+    jurisdictions,
+    backendStatus,
+  } = useConsole();
 
   useEffect(() => {
-    const saved = localStorage.getItem("veritas_console_country");
-    if (saved) setActiveCountry(saved);
-    fetch(`${API_BASE}/api/v1/jurisdictions`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d?.jurisdictions && setJurisdictions(d.jurisdictions))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    const token = localStorage.getItem("acpia_token");
+    const token = getAuthToken();
     if (!token) {
       router.push("/");
+      return;
     }
-    const u = localStorage.getItem("acpia_user");
-    if (u) setUser(JSON.parse(u));
+    const u = getAuthUser();
+    if (u) setUser(u);
   }, [router]);
 
-  // Close mobile sidebar on route change
   useEffect(() => {
     setMenuOpen(false);
   }, [pathname]);
 
-  // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMenuOpen(false);
@@ -45,8 +45,7 @@ export function Shell({ children, title }: { children: React.ReactNode; title?: 
   }, []);
 
   const logout = () => {
-    localStorage.removeItem("acpia_token");
-    localStorage.removeItem("acpia_user");
+    clearAuthSession();
     router.push("/");
   };
 
@@ -54,22 +53,22 @@ export function Shell({ children, title }: { children: React.ReactNode; title?: 
 
   const navGroups = [
     {
-      group: "Operational Triage",
+      group: t("navOperational"),
       items: [
-        { href: "/dashboard", label: "Dashboard", icon: "📊" },
-        { href: "/inbound", label: "Inbound Reports", icon: "📥" },
+        { href: "/dashboard", label: t("dashboard"), icon: "📊" },
+        { href: "/inbound", label: t("inboundReports"), icon: "📥" },
       ],
     },
     {
-      group: "Forensic Cases",
+      group: t("navCasesGroup"),
       items: [
-        { href: "/cases", label: "Active Cases", icon: "📁" },
+        { href: "/cases", label: t("activeCases"), icon: "📁" },
       ],
     },
     {
-      group: "Supervision & Audit",
+      group: t("navAuditGroup"),
       items: [
-        { href: "/auditor", label: "Custody Auditor", icon: "⚖️" },
+        { href: "/auditor", label: t("custodyAuditor"), icon: "⚖️" },
       ],
     },
   ];
@@ -111,15 +110,12 @@ export function Shell({ children, title }: { children: React.ReactNode; title?: 
           {jurisdictions.length > 0 && (
             <select
               aria-label="Console Jurisdiction Constituency"
-              value={activeCountry}
-              onChange={(e) => {
-                setActiveCountry(e.target.value);
-                localStorage.setItem("veritas_console_country", e.target.value);
-              }}
+              value={countryCode}
+              onChange={(e) => setCountryCode(e.target.value)}
               style={{
-                background: "rgba(255,255,255,0.12)",
-                color: "var(--gray-900)",
-                border: "1px solid var(--gray-300)",
+                background: "rgba(255,255,255,0.14)",
+                color: "#fff",
+                border: "1px solid rgba(255,255,255,0.28)",
                 borderRadius: "4px",
                 padding: "3px 6px",
                 fontSize: "0.75rem",
@@ -127,17 +123,36 @@ export function Shell({ children, title }: { children: React.ReactNode; title?: 
               }}
             >
               {jurisdictions.map((j) => (
-                <option key={j.code} value={j.code}>
+                <option key={j.code} value={j.code} style={{ color: "#111" }}>
                   🌍 {j.country_name} ({j.code})
                 </option>
               ))}
             </select>
           )}
-          <span className="topbar-unit-label">Unit:</span>
+          <select
+            aria-label="Console Interface Language"
+            value={lang}
+            onChange={(e) => setLang(e.target.value as ConsoleLangCode)}
+            style={{
+              background: "rgba(255,255,255,0.14)",
+              color: "#fff",
+              border: "1px solid rgba(255,255,255,0.28)",
+              borderRadius: "4px",
+              padding: "3px 6px",
+              fontSize: "0.75rem",
+            }}
+          >
+            {CONSOLE_LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code} style={{ color: "#111" }}>
+                {l.native} — {l.label}
+              </option>
+            ))}
+          </select>
+          <span className="topbar-unit-label">{t("unitLabel")}</span>
           <strong className="topbar-username">{user.username}</strong>
           <span className="user-badge">{user.role}</span>
           <button onClick={logout} className="btn-signout" title="Sign out of console">
-            Sign Out
+            {t("signOut")}
           </button>
         </div>
       </header>
@@ -151,9 +166,8 @@ export function Shell({ children, title }: { children: React.ReactNode; title?: 
         />
       )}
 
-      {/* Responsive Sidebar (Fixed on Desktop, Drawer on Mobile) */}
+      {/* Responsive Sidebar */}
       <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
-        {/* Mobile Header inside drawer */}
         <div className="sidebar-mobile-header">
           <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
             <span style={{ fontWeight: 900, color: "var(--primary)", fontSize: "0.875rem" }}>
@@ -196,13 +210,41 @@ export function Shell({ children, title }: { children: React.ReactNode; title?: 
           <div style={{ fontSize: "0.6875rem", color: "var(--gray-500)", lineHeight: 1.4 }}>
             <strong>VERITAS Global Ledger:</strong>
             <br />
-            ISO/IEC 27037 · Multi-Jurisdiction Hash Custody
+            ISO/IEC 27037 · {countryCode} · Multi-Jurisdiction Hash Custody
           </div>
         </div>
       </aside>
 
       {/* Main View Area */}
       <main className="main-view">
+        {backendStatus === "waking" && (
+          <div
+            style={{
+              background: "#fff8e1",
+              borderBottom: "1px solid #f59e0b",
+              color: "#78350f",
+              fontSize: "0.75rem",
+              textAlign: "center",
+              padding: "6px 12px",
+            }}
+          >
+            ⏳ {t("backendWaking")}
+          </div>
+        )}
+        {backendStatus === "unavailable" && (
+          <div
+            style={{
+              background: "#ffebee",
+              borderBottom: "1px solid #ef9a9a",
+              color: "#b71c1c",
+              fontSize: "0.75rem",
+              textAlign: "center",
+              padding: "6px 12px",
+            }}
+          >
+            ⚠️ {t("backendUnavailable")}
+          </div>
+        )}
         {children}
       </main>
     </div>

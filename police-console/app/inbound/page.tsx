@@ -1,25 +1,31 @@
 "use client";
 import { Shell } from "../components/Shell";
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-
-import { API_BASE } from "@/lib/global";
+import { API_BASE, formatDualTimestamp } from "@/lib/global";
+import { getAuthHeaders } from "@/lib/auth";
+import { useConsole } from "../components/ConsoleProvider";
 
 const API = API_BASE;
 
+interface InboundQueueItem {
+  reference: string;
+  path_taken?: string;
+  sealed_at: string;
+}
+
 export default function InboundList() {
   const router = useRouter();
-  const [inbound, setInbound] = useState<any[]>([]);
+  const { t } = useConsole();
+  const [inbound, setInbound] = useState<InboundQueueItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
 
   const fetchInbound = async () => {
     try {
-      const token = localStorage.getItem("acpia_token");
       const res = await fetch(`${API}/api/v1/inbound`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: getAuthHeaders(),
       });
       if (res.ok) {
         setInbound(await res.json());
@@ -34,7 +40,6 @@ export default function InboundList() {
 
   useEffect(() => {
     fetchInbound();
-    // Auto-refresh every 30 seconds so new complaints appear automatically
     const interval = setInterval(fetchInbound, 30000);
     return () => clearInterval(interval);
   }, []);
@@ -45,11 +50,11 @@ export default function InboundList() {
   );
 
   return (
-    <Shell title="Inbound Citizen Reports">
+    <Shell title={t("inboundReports")}>
       <div className="page-header">
         <div>
-          <h1>Inbound Citizen Evidence Submissions</h1>
-          <p>Triage unattached sealed citizen reports and review cryptographic hashes before accepting into forensic cases.</p>
+          <h1>{t("inboundHeading")}</h1>
+          <p>{t("inboundSubtitle")}</p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
           <span style={{ fontSize: "0.75rem", color: "var(--gray-500)" }}>
@@ -96,37 +101,37 @@ export default function InboundList() {
                   <tr>
                     <th>Reference Locator</th>
                     <th>Intake Category</th>
-                    <th>Sealed Timestamp (UTC)</th>
-                    <th>Evidence Artifacts</th>
+                    <th>Sealed Timestamp (Local / UTC)</th>
                     <th>Integrity Verification</th>
                     <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((r) => (
-                    <tr key={r.reference} onClick={() => router.push(`/inbound/${r.reference}`)}>
-                      <td className="mono" style={{ fontWeight: 700, color: "var(--primary)" }}>
-                        {r.reference}
-                      </td>
-                      <td>
-                        <span className="badge badge-neutral">{r.path_taken?.replace("_", " ")}</span>
-                      </td>
-                      <td style={{ fontSize: "0.8125rem", color: "var(--gray-600)" }}>
-                        {new Date(r.sealed_at).toLocaleString()}
-                      </td>
-                      <td>
-                        <strong>{r.artifacts?.length || 1} file(s)</strong>
-                      </td>
-                      <td>
-                        <span className="badge badge-success">✓ SHA-256 Intact</span>
-                      </td>
-                      <td>
-                        <span className="btn btn-secondary btn-sm">
-                          Review & Intake →
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                  {filtered.map((r) => {
+                    const dt = formatDualTimestamp(r.sealed_at);
+                    return (
+                      <tr key={r.reference} onClick={() => router.push(`/inbound/${r.reference}`)}>
+                        <td className="mono" style={{ fontWeight: 700, color: "var(--primary)" }}>
+                          {r.reference}
+                        </td>
+                        <td>
+                          <span className="badge badge-neutral">{r.path_taken?.replace(/_/g, " ")}</span>
+                        </td>
+                        <td style={{ fontSize: "0.75rem", color: "var(--gray-600)" }}>
+                          <div>{dt.local}</div>
+                          <code>{dt.utc}</code>
+                        </td>
+                        <td>
+                          <span className="badge badge-success">✓ SHA-256 Intact</span>
+                        </td>
+                        <td>
+                          <span className="btn btn-secondary btn-sm">
+                            Review &amp; Intake →
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -5,24 +5,24 @@ import { useGlobal } from "../components/GlobalProvider";
 
 export default function SupportPage() {
   const router = useRouter();
-  const { jurisdiction } = useGlobal();
+  const { jurisdiction, t } = useGlobal();
 
   return (
     <GovLayout>
       <div className="container" style={{ padding: "40px var(--space-6)" }}>
         <div style={{ marginBottom: "28px" }}>
           <span className="badge badge-gold" style={{ marginBottom: "8px" }}>
-            🌍 Country-Aware Helplines &amp; Resources · {jurisdiction.country_name} ({jurisdiction.code})
+            🌍 {jurisdiction.country_name} ({jurisdiction.code})
           </span>
           <h1 style={{ fontSize: "1.875rem", color: "var(--primary)", marginBottom: "8px" }}>
-            Official Support &amp; Emergency Contacts ({jurisdiction.country_name})
+            {t("supportHeading")} ({jurisdiction.country_name})
           </h1>
           <p style={{ marginBottom: "8px" }}>
-            Automatically matched to your selected location ({jurisdiction.region}). Change your country in the top bar anytime.
+            {t("supportSub")} ({jurisdiction.region})
           </p>
           {jurisdiction.constituency_level && (
             <div className="alert alert-info" style={{ fontSize: "0.8125rem", padding: "10px 14px" }}>
-              <strong>Constituency &amp; Authority:</strong> {jurisdiction.constituency_level} &bull; {jurisdiction.governing_authority}
+              <strong>{jurisdiction.constituency_level}</strong> &bull; {jurisdiction.governing_authority}
               {jurisdiction.subnational_note && <div style={{ marginTop: "2px", color: "var(--gray-700)" }}>{jurisdiction.subnational_note}</div>}
             </div>
           )}
@@ -46,13 +46,13 @@ export default function SupportPage() {
                       rel={item.href.startsWith("http") ? "noopener noreferrer" : undefined}
                       className="btn btn-secondary btn-sm"
                     >
-                      {item.href.startsWith("tel") ? `Call ${item.number}` : "Open Portal ↗"}
+                      {item.href.startsWith("tel") ? `☎ ${item.number}` : "↗"}
                     </a>
                   </div>
                   <p style={{ margin: "0 0 10px", fontSize: "0.875rem" }}>{item.description}</p>
                   <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                    {item.tags.map((t) => (
-                      <span key={t} className="badge badge-neutral">{t}</span>
+                    {item.tags.map((tag) => (
+                      <span key={tag} className="badge badge-neutral">{tag}</span>
                     ))}
                   </div>
                 </div>
@@ -64,7 +64,7 @@ export default function SupportPage() {
         {jurisdiction.official_portals.length > 0 && (
           <div className="card" style={{ marginBottom: "28px", padding: "20px" }}>
             <h2 style={{ fontSize: "1.2rem", color: "var(--primary)", marginBottom: "12px" }}>
-              Official Cybercrime &amp; Legal Portals ({jurisdiction.code})
+              {t("supportPortalsHeading")} ({jurisdiction.code})
             </h2>
             <div style={{ display: "grid", gap: "10px" }}>
               {jurisdiction.official_portals.map((p) => (
@@ -74,7 +74,7 @@ export default function SupportPage() {
                     <div style={{ fontSize: "0.8125rem", color: "var(--gray-600)" }}>{p.desc}</div>
                   </div>
                   <a href={p.url} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm">
-                    Visit Portal ↗
+                    ↗
                   </a>
                 </div>
               ))}
@@ -83,12 +83,12 @@ export default function SupportPage() {
         )}
 
         <div className="card card-gold-accent" style={{ textAlign: "center", padding: "28px" }}>
-          <h3 style={{ color: "var(--primary)", marginBottom: "8px" }}>Ready to preserve evidence?</h3>
+          <h3 style={{ color: "var(--primary)", marginBottom: "8px" }}>{t("supportReadyTitle")}</h3>
           <p style={{ marginBottom: "20px", fontSize: "0.9375rem" }}>
-            Start an unbroken cryptographic chain of custody compliant with {jurisdiction.legal_framework_short}.
+            {jurisdiction.legal_framework_short}
           </p>
           <button className="btn btn-primary btn-lg" onClick={() => router.push("/guide?path=guardian")}>
-            Start Evidence Sealing →
+            {t("supportStartBtn")}
           </button>
         </div>
       </div>

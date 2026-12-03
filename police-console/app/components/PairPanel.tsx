@@ -3,6 +3,7 @@ import { useState } from "react";
 import QRCode from "react-qr-code";
 
 import { API_BASE } from "@/lib/global";
+import { getAuthHeaders } from "@/lib/auth";
 
 const API = API_BASE;
 
@@ -13,10 +14,9 @@ export function PairPanel({ caseId }: { caseId: string }) {
   const createPairing = async () => {
     setLoading(true);
     try {
-      const token = localStorage.getItem("acpia_token");
       const res = await fetch(`${API}/api/v1/cases/${caseId}/pair`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
+        headers: getAuthHeaders(),
       });
       if (res.ok) {
         const data = await res.json();

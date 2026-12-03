@@ -13,41 +13,41 @@ export default function HomePage() {
       id: "guardian",
       module: "GUARD",
       icon: "🛡️",
-      title: "Someone is messaging a child or vulnerable person in a concerning way",
-      desc: "Behavioural escalation trajectory, multilingual/code-mixed NLP, and zero-storage CSAM hash sealing.",
+      title: t("svcGuardTitle"),
+      desc: t("svcGuardDesc"),
       badge: t("moduleGuard"),
     },
     {
       id: "self",
       module: "FAIR",
       icon: "🤝",
-      title: "Harassment, defamation, or workplace screenshot dispute",
-      desc: "Blind Dual Submission (VER-XXXX-C vs VER-XXXX-R) with Pillow ELA forensics & cross-party contradiction checks.",
+      title: t("svcFairTitle"),
+      desc: t("svcFairDesc"),
       badge: t("moduleFair"),
     },
     {
       id: "trace",
       module: "TRACE",
       icon: "💱",
-      title: "Cross-border financial fraud, scam, or fake payment receipt dispute",
-      desc: `Multi-currency FX normalization (${jurisdiction.default_currency}, SGD, USD, EUR, etc.), PayNow/Bank CSV & receipt forensics.`,
+      title: t("svcTraceTitle"),
+      desc: `${t("svcTraceDesc")} (${jurisdiction.default_currency})`,
       badge: t("moduleTrace"),
     },
     {
       id: "civic",
       module: "CIVIC",
       icon: "🏠",
-      title: "Marketplace, rental deposit, or consumer escrow breach",
-      desc: "Chat export + payment proof correlation across WhatsApp, Telegram, Discord, and Email (.eml) with RFC 3161 timestamps.",
+      title: t("svcCivicTitle"),
+      desc: t("svcCivicDesc"),
       badge: t("moduleCivic"),
     },
     {
       id: "illegal_material",
       module: "GUARD",
       icon: "⚠️",
-      title: "I encountered unlawful digital material (Hash-Only Zero-Storage)",
-      desc: "Seal a cryptographic SHA-256 hash record without uploading or propagating the underlying file.",
-      badge: "Zero-Storage Flow",
+      title: t("svcIllegalTitle"),
+      desc: t("svcIllegalDesc"),
+      badge: "Zero-Storage",
     },
   ];
 
@@ -57,14 +57,13 @@ export default function HomePage() {
         <div className="hero-content-wrapper">
           <div className="hero-text-col">
             <span className="badge badge-gold" style={{ marginBottom: "14px", display: "inline-flex" }}>
-              🌍 Global Digital Evidence Preservation · {jurisdiction.country_name} ({jurisdiction.code})
+              🌍 {jurisdiction.country_name} ({jurisdiction.code})
             </span>
             <h1 className="hero-heading" style={{ whiteSpace: "pre-line" }}>
               {t("heroTitle")}
             </h1>
             <p className="hero-desc">
               {t("heroDesc")}{" "}
-              Active compliance profile:{" "}
               <strong>{jurisdiction.legal_framework_short}</strong>.
             </p>
             <div className="hero-stats-row">
@@ -80,7 +79,7 @@ export default function HomePage() {
               <div className="hero-stat-divider" />
               <div className="hero-stat">
                 <span className="hero-stat-num">{jurisdiction.code}</span>
-                <span className="hero-stat-label">{jurisdiction.default_currency} · Location-Aware</span>
+                <span className="hero-stat-label">{jurisdiction.default_currency}</span>
               </div>
             </div>
             <div className="hero-cta-group">
@@ -138,17 +137,17 @@ export default function HomePage() {
             <div className="trust-divider" />
             <div className="trust-item">
               <span className="trust-icon">🔐</span>
-              <span>WebCrypto API — In-Browser Only</span>
+              <span>WebCrypto SHA-256</span>
             </div>
             <div className="trust-divider" />
             <div className="trust-item">
               <span className="trust-icon">⏱️</span>
-              <span>RFC 3161 Trusted Timestamping</span>
+              <span>RFC 3161</span>
             </div>
             <div className="trust-divider" />
             <div className="trust-item">
               <span className="trust-icon">✅</span>
-              <span>Ed25519 Offline Verification</span>
+              <span>Ed25519</span>
             </div>
           </div>
         </div>
@@ -158,7 +157,7 @@ export default function HomePage() {
         <div className="container">
           <div className="section-header">
             <div>
-              <span className="badge badge-info" style={{ marginBottom: "10px" }}>4 Global Modules · GUARD · FAIR · TRACE · CIVIC</span>
+              <span className="badge badge-info" style={{ marginBottom: "10px" }}>GUARD · FAIR · TRACE · CIVIC</span>
               <h2 style={{ marginBottom: "8px" }}>{t("howCanWeHelp")}</h2>
               <p style={{ maxWidth: "640px" }}>{t("chooseSituation")}</p>
             </div>
@@ -196,17 +195,17 @@ export default function HomePage() {
               className="service-card service-card-wide"
               onClick={() => router.push("/dispute")}
               style={{ borderStyle: "dashed", borderColor: "var(--gold)" }}
-              aria-label="I have a case dispute code"
+              aria-label={t("svcDisputeTitle")}
               id="service-dispute"
             >
               <div className="service-card-icon" style={{ background: "var(--gold-light)", color: "var(--gold)" }}>⚖️</div>
               <div style={{ flex: 1 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px", flexWrap: "wrap" }}>
-                  <h4 style={{ margin: 0 }}>I have a code — a complaint or dispute involves me</h4>
-                  <span className="badge badge-gold">Respondent Flow</span>
+                  <h4 style={{ margin: 0 }}>{t("svcDisputeTitle")}</h4>
+                  <span className="badge badge-gold">{t("respondentBadge")}</span>
                 </div>
                 <p style={{ margin: 0, fontSize: "0.875rem" }}>
-                  Enter your assigned code (e.g. VER-XXXX-XXXX-R) to seal your side blindly without seeing the other party&apos;s evidence.
+                  {t("svcDisputeDesc")}
                 </p>
               </div>
               <span style={{ color: "var(--gold)", fontWeight: 700, fontSize: "1.25rem", flexShrink: 0 }}>→</span>

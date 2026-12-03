@@ -1,7 +1,7 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect, Suspense } from "react";
-import { formatHash } from "@/lib/seal";
+import { formatHash, formatSize, type SealResult } from "@/lib/seal";
 import { API_BASE } from "@/lib/global";
 import GovLayout from "../components/GovLayout";
 import { useGlobal } from "../components/GlobalProvider";
@@ -12,9 +12,9 @@ function CertificateContent() {
   const path = params.get("path") || "guardian";
   const initialModule = params.get("module") || (path === "trace" || path === "civic" ? path : "guard");
 
-  const { jurisdiction, sourceTimezone } = useGlobal();
+  const { jurisdiction, sourceTimezone, t } = useGlobal();
 
-  const [sealResult, setSealResult] = useState<any>(null);
+  const [sealResults, setSealResults] = useState<SealResult[]>([]);
   const [moduleName, setModuleName] = useState<string>(initialModule);
   const [statement, setStatement] = useState("");
   const [complainantEmail, setComplainantEmail] = useState("");
@@ -27,8 +27,21 @@ function CertificateContent() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const stored = sessionStorage.getItem("seal_result");
-    if (stored) setSealResult(JSON.parse(stored));
+    try {
+      const multi = sessionStorage.getItem("seal_results");
+      if (multi) {
+        const parsed = JSON.parse(multi);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setSealResults(parsed);
+        }
+      } else {
+        const single = sessionStorage.getItem("seal_result");
+        if (single) setSealResults([JSON.parse(single)]);
+      }
+    } catch {
+      // ignore invalid session storage
+    }
+
     const storedMod = sessionStorage.getItem("seal_module");
     if (storedMod && !params.get("module")) setModuleName(storedMod);
   }, [params]);
@@ -36,9 +49,9 @@ function CertificateContent() {
   const validateEmail = (email: string) => !email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
   const submitAndGetCertificate = async () => {
-    if (!sealResult) return;
+    if (sealResults.length === 0) return;
     if (!validateEmail(complainantEmail)) {
-      setError("Please enter a valid email address for your contact.");
+      setError("Please enter a valid email address.");
       return;
     }
     if (!validateEmail(accusedEmail)) {
@@ -58,17 +71,17 @@ function CertificateContent() {
           statement: statement || null,
           complainant_email: complainantEmail || null,
           accused_email: accusedEmail || null,
-          sealed_at: sealResult.sealedAt,
+          sealed_at: sealResults[0].sealedAt,
           claimed_when: claimedWhen ? new Date(claimedWhen).toISOString() : null,
-          source_timezone: sealResult.sourceTimezone || sourceTimezone,
+          source_timezone: sealResults[0].sourceTimezone || sourceTimezone,
           jurisdiction_code: jurisdiction.code,
           module: moduleName,
-          artifacts: [{
-            filename: sealResult.filename,
-            sha256: sealResult.sha256,
-            size_bytes: sealResult.sizeBytes,
-            mime_type: sealResult.mimeType,
-          }],
+          artifacts: sealResults.map((r) => ({
+            filename: r.filename,
+            sha256: r.sha256,
+            size_bytes: r.sizeBytes,
+            mime_type: r.mimeType,
+          })),
         }),
       });
 
@@ -85,8 +98,8 @@ function CertificateContent() {
       sessionStorage.setItem("seal_reference", ref);
 
       window.open(`${API_BASE}/api/v1/seal/reports/${ref}/certificate?country=${encodeURIComponent(jurisdiction.code)}`, "_blank");
-    } catch (e: any) {
-      setError(e.message || "Failed to submit to server. Please check your connection and try again.");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to submit to server.");
     } finally {
       setSubmitting(false);
     }
@@ -97,13 +110,13 @@ function CertificateContent() {
       <div className="step-banner">
         <div className="step-banner-inner">
           <div className="step-tracker">
-            <div className="step-item completed"><div className="step-circle">✓</div><span>Situation</span></div>
+            <div className="step-item completed"><div className="step-circle">✓</div><span>{t("step1Label")}</span></div>
             <div className="step-line completed" />
-            <div className="step-item completed"><div className="step-circle">✓</div><span>Preserve</span></div>
+            <div className="step-item completed"><div className="step-circle">✓</div><span>{t("step2Label")}</span></div>
             <div className="step-line completed" />
-            <div className="step-item completed"><div className="step-circle">✓</div><span>Digital Fingerprint</span></div>
+            <div className="step-item completed"><div className="step-circle">✓</div><span>{t("step3Label")}</span></div>
             <div className="step-line completed" />
-            <div className="step-item active"><div className="step-circle">4</div><span>Certificate</span></div>
+            <div className="step-item active"><div className="step-circle">4</div><span>{t("step4Label")}</span></div>
           </div>
         </div>
       </div>
@@ -111,26 +124,44 @@ function CertificateContent() {
       <div className="step-page-layout">
         <div className="step-main-col">
           <div className="step-page-header">
-            <button className="btn btn-ghost" onClick={() => router.back()}>← Back</button>
-            <span className="badge badge-gold">Step 4 of 4 · {jurisdiction.code}</span>
+            <button className="btn btn-ghost" onClick={() => router.back()}>{t("backBtn")}</button>
+            <span className="badge badge-gold">4 / 4 · {jurisdiction.code}</span>
           </div>
 
           <div className="step-icon-row">
             <span className="step-icon-large">📜</span>
-            <h1 className="step-main-heading">Finalize Your Evidence Certificate</h1>
+            <h1 className="step-main-heading">{t("certHeading")}</h1>
           </div>
           <p className="step-main-desc">
-            Seal your SHA-256 fingerprint under <strong>{jurisdiction.country_name} ({jurisdiction.legal_framework_short})</strong> and receive a signed Ed25519 offline proof bundle.
+            {t("certDesc")} — <strong>{jurisdiction.country_name} ({jurisdiction.legal_framework_short})</strong>
           </p>
 
-          {sealResult && (
-            <div style={{ background: "var(--gray-50)", border: "var(--border)", borderRadius: "var(--radius-sm)", padding: "16px 20px", marginBottom: "24px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", flexWrap: "wrap", gap: "8px" }}>
-                <strong style={{ wordBreak: "break-all" }}>{sealResult.filename}</strong>
-                <span className="badge badge-success">✓ Fingerprinted ({sealResult.sourceTimezone || sourceTimezone})</span>
+          {sealResults.length > 0 && (
+            <div style={{ background: "var(--gray-50)", border: "var(--border)", borderRadius: "var(--radius-sm)", padding: "14px 18px", marginBottom: "24px" }}>
+              <div style={{ fontWeight: 700, fontSize: "0.875rem", color: "var(--primary)", marginBottom: "10px" }}>
+                Sealed Artifacts ({sealResults.length})
               </div>
-              <div className="mono" style={{ fontSize: "0.75rem", color: "var(--gray-600)", wordBreak: "break-all" }}>
-                SHA-256: {formatHash(sealResult.sha256).slice(0, 48)}...
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                {sealResults.map((r, i) => (
+                  <div key={`${r.filename}-${r.sha256}-${i}`} style={{ background: "var(--white)", border: "var(--border)", borderRadius: "var(--radius-sm)", padding: "10px 12px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "4px" }}>
+                      <strong style={{ wordBreak: "break-all" }}>{i + 1}. {r.filename}</strong>
+                      <span className="badge badge-success">
+                        ✓ {formatSize(r.sizeBytes)} · {r.sourceTimezone || sourceTimezone}
+                      </span>
+                    </div>
+                    <div className="mono" style={{ fontSize: "0.72rem", color: "var(--gray-600)", wordBreak: "break-all" }}>
+                      SHA-256: {formatHash(r.sha256)}
+                    </div>
+                    {r.preTriage && (
+                      <div style={{ fontSize: "0.72rem", color: "var(--gray-600)", marginTop: "4px" }}>
+                        {r.preTriage.detectedFormat}
+                        {r.preTriage.dimensions ? ` · ${r.preTriage.dimensions}` : ""}
+                        {r.preTriage.hasExifHeader !== undefined ? ` · EXIF: ${r.preTriage.hasExifHeader ? "Yes" : "No"}` : ""}
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -139,27 +170,24 @@ function CertificateContent() {
             <div>
               <div className="grid-2col">
                 <div className="form-group">
-                  <label className="form-label">Case Module</label>
+                  <label className="form-label">{t("certModuleLabel")}</label>
                   <select className="input" value={moduleName} onChange={(e) => setModuleName(e.target.value)}>
-                    <option value="guard">GUARD — Child &amp; Vulnerable Safety</option>
-                    <option value="fair">FAIR — Harassment / Workplace Dispute</option>
-                    <option value="trace">TRACE — Financial Fraud &amp; FX</option>
-                    <option value="civic">CIVIC — Marketplace &amp; Rental Escrow</option>
+                    <option value="guard">{t("moduleGuard")}</option>
+                    <option value="fair">{t("moduleFair")}</option>
+                    <option value="trace">{t("moduleTrace")}</option>
+                    <option value="civic">{t("moduleCivic")}</option>
                   </select>
                 </div>
                 <div className="form-group">
-                  <label className="form-label">When did the event occur? (Optional)</label>
+                  <label className="form-label">{t("certWhenLabel")}</label>
                   <input type="datetime-local" className="input" value={claimedWhen} onChange={(e) => setClaimedWhen(e.target.value)} />
                 </div>
               </div>
 
               <div className="form-group">
-                <label className="form-label">
-                  Your Statement / Incident Summary <span className="optional">(Optional)</span>
-                </label>
+                <label className="form-label">{t("certStatementLabel")}</label>
                 <textarea
                   className="input"
-                  placeholder="Describe dates, amounts/currencies, platform usernames, or context..."
                   value={statement}
                   onChange={(e) => setStatement(e.target.value)}
                 />
@@ -167,7 +195,7 @@ function CertificateContent() {
 
               <div className="form-group">
                 <label className="form-label">
-                  Your Email Address <span style={{ color: "var(--danger)", fontWeight: 700 }}>*</span>
+                  {t("certEmailLabel")} <span style={{ color: "var(--danger)", fontWeight: 700 }}>*</span>
                 </label>
                 <input
                   type="email"
@@ -181,9 +209,7 @@ function CertificateContent() {
               </div>
 
               <div className="form-group">
-                <label className="form-label">
-                  Opposing Party Email Address <span className="optional">(Optional — triggers Blind Dual Submission)</span>
-                </label>
+                <label className="form-label">{t("certAccusedEmailLabel")}</label>
                 <input
                   type="email"
                   id="accused-email"
@@ -199,32 +225,30 @@ function CertificateContent() {
               <button
                 id="get-certificate-btn"
                 className="btn btn-primary btn-block btn-lg"
-                disabled={!sealResult || submitting}
+                disabled={sealResults.length === 0 || submitting}
                 onClick={submitAndGetCertificate}
               >
-                {submitting ? "Generating Vault Certificate..." : "Generate Official Certificate & Reference Code →"}
+                {submitting ? t("certSubmittingBtn") : t("certSubmitBtn")}
               </button>
             </div>
           ) : (
             <div>
               <div className="alert alert-success" style={{ marginBottom: "20px" }}>
-                <strong>Vault Certificate Created &amp; Evidence Sealed Successfully.</strong>
+                <strong>{t("certSuccessBanner")}</strong>
                 <br />
-                Jurisdiction: {jurisdiction.country_name} ({jurisdiction.legal_framework_short})
+                {jurisdiction.country_name} ({jurisdiction.legal_framework_short})
               </div>
 
               <div className="reference-banner">
                 <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--gray-600)", marginBottom: "6px" }}>
-                  Your Official Reference Code
+                  {t("certRefHeading")}
                 </div>
                 <div className="reference-value">{reference}</div>
               </div>
 
               {fairCaseRef && respondentCode && (
                 <div className="alert alert-info" style={{ marginTop: "16px" }}>
-                  <strong>📋 Dual-Blind Case Opened: {fairCaseRef}</strong>
-                  <br />
-                  Respondent Portal Code issued: <code>{respondentCode}</code>
+                  <strong>📋 {fairCaseRef}</strong> — <code>{respondentCode}</code>
                 </div>
               )}
 
@@ -235,7 +259,7 @@ function CertificateContent() {
                   rel="noopener noreferrer"
                   className="btn btn-secondary"
                 >
-                  📜 Download PDF Certificate
+                  {t("certDownloadPdf")}
                 </a>
                 <a
                   href={`${API_BASE}/api/v1/seal/reports/${reference}/bundle?country=${encodeURIComponent(jurisdiction.code)}`}
@@ -243,13 +267,13 @@ function CertificateContent() {
                   rel="noopener noreferrer"
                   className="btn btn-primary"
                 >
-                  🔐 Download Ed25519 Offline Proof (.json)
+                  {t("certDownloadJson")}
                 </a>
                 <button
                   className="btn btn-ghost"
                   onClick={() => router.push("/verify")}
                 >
-                  🔍 Verify Offline →
+                  {t("certVerifyBtn")}
                 </button>
               </div>
 
@@ -259,7 +283,7 @@ function CertificateContent() {
                 style={{ marginTop: "16px" }}
                 onClick={() => router.push(`/report?path=${path}`)}
               >
-                Proceed to Local Reporting Channels ({jurisdiction.code}) →
+                {t("certProceedReport")} ({jurisdiction.code}) →
               </button>
             </div>
           )}
@@ -269,16 +293,16 @@ function CertificateContent() {
           <div className="step-help-card">
             <div className="step-help-header">
               <span>📄</span>
-              <h3>What is in the Bundle?</h3>
+              <h3>{jurisdiction.code} Bundle</h3>
             </div>
             <ul className="step-help-list">
               {[
-                "Unique VERITAS Reference Code",
-                "SHA-256 digital fingerprint",
-                "UTC + Captured IANA Source Timezone",
-                `Statutory ${jurisdiction.legal_framework_short} attestation`,
-                "RFC 3161 FreeTSA timestamp anchor",
-                "Ed25519 signature for 100% offline /verify",
+                "VER-XXXX-XXXX",
+                "SHA-256",
+                "UTC + IANA TZ",
+                jurisdiction.legal_framework_short,
+                "RFC 3161",
+                "Ed25519",
               ].map((point, i) => (
                 <li key={i}><span className="step-help-check">✓</span><span>{point}</span></li>
               ))}
@@ -288,7 +312,7 @@ function CertificateContent() {
           <div className="step-help-card step-help-emergency">
             <div className="step-help-header">
               <span>📞</span>
-              <h4>{jurisdiction.country_name} Helplines</h4>
+              <h4>{jurisdiction.country_name}</h4>
             </div>
             {jurisdiction.emergency_contacts.slice(0, 3).map((c) => (
               <a key={c.name} href={c.href} className="step-emergency-link">
@@ -305,7 +329,7 @@ function CertificateContent() {
 
 export default function CertificatePage() {
   return (
-    <Suspense fallback={<div className="container" style={{ padding: "40px 0" }}>Loading certificate...</div>}>
+    <Suspense fallback={<div className="container" style={{ padding: "40px 0" }}>Loading...</div>}>
       <CertificateContent />
     </Suspense>
   );

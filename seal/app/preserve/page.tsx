@@ -10,7 +10,7 @@ const PLATFORM_TIPS = [
     icon: "💬",
     steps: [
       "Open the relevant conversation in WhatsApp",
-      "Tap ⋮ (More Options / Three Dots) → More → Export Chat",
+      "Tap ⋮ (More Options) → More → Export Chat",
       "Choose 'Without Media' or 'Include Media'",
       "Save the generated .txt file and select it in the next step",
     ],
@@ -19,18 +19,18 @@ const PLATFORM_TIPS = [
     name: "Telegram / Discord",
     icon: "✈️",
     steps: [
-      "Open Telegram Desktop → Chat ⋮ → Export Chat History → Format: Machine-readable JSON (result.json)",
-      "Or for Discord, export channel/DM history as JSON",
-      "Keep timestamps intact — VERITAS normalizes your local IANA timezone to UTC automatically",
+      "Telegram Desktop → Export Chat History → JSON (result.json)",
+      "Discord → export channel or DM history as .json",
+      "Keep timestamps intact — VERITAS normalizes IANA timezone to UTC automatically",
       "Select the exported .json file in the next step",
     ],
   },
   {
-    name: "Email (.eml) / Bank CSV",
+    name: "Email (.eml) / CSV",
     icon: "💳",
     steps: [
-      "For emails: choose 'Download message' / 'Show original' and save as .eml (preserves DKIM-Signature headers)",
-      "For PayNow / Bank / Wise / UPI disputes: export statement as .csv",
+      "Email: 'Download message' / 'Show original' → save as .eml (preserves DKIM-Signature)",
+      "PayNow / Bank / Wise / UPI: export transaction statement as .csv",
       "VERITAS extracts multi-currency amounts and normalizes via live FX rates",
       "Select the .eml or .csv file in the next step",
     ],
@@ -51,7 +51,7 @@ function PreserveContent() {
   const router = useRouter();
   const params = useSearchParams();
   const path = params.get("path") || "guardian";
-  const { jurisdiction } = useGlobal();
+  const { jurisdiction, t } = useGlobal();
   const [selectedPlatform, setSelectedPlatform] = useState<string>("WhatsApp");
   const platform = PLATFORM_TIPS.find((p) => p.name === selectedPlatform) || PLATFORM_TIPS[0];
 
@@ -62,56 +62,50 @@ function PreserveContent() {
 
   return (
     <GovLayout>
-      {/* Full-width step banner */}
       <div className="step-banner">
         <div className="step-banner-inner">
           <div className="step-tracker">
             <div className="step-item completed">
               <div className="step-circle">✓</div>
-              <span>Situation</span>
+              <span>{t("step1Label")}</span>
             </div>
             <div className="step-line completed" />
             <div className="step-item active">
               <div className="step-circle">2</div>
-              <span>Preserve</span>
+              <span>{t("step2Label")}</span>
             </div>
             <div className="step-line" />
             <div className="step-item">
               <div className="step-circle">3</div>
-              <span>Digital Fingerprint</span>
+              <span>{t("step3Label")}</span>
             </div>
             <div className="step-line" />
             <div className="step-item">
               <div className="step-circle">4</div>
-              <span>Certificate</span>
+              <span>{t("step4Label")}</span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Full-width two-column layout */}
       <div className="step-page-layout">
-        {/* LEFT: Main form */}
         <div className="step-main-col">
           <div className="step-page-header">
             <button className="btn btn-ghost" onClick={() => router.back()}>
-              ← Back
+              {t("backBtn")}
             </button>
-            <span className="badge badge-gold">Step 2 of 4</span>
+            <span className="badge badge-gold">2 / 4</span>
           </div>
 
           <div className="step-icon-row">
             <span className="step-icon-large">📁</span>
-            <h1 className="step-main-heading">Prepare Your Evidence</h1>
+            <h1 className="step-main-heading">{t("preserveHeading")}</h1>
           </div>
-          <p className="step-main-desc">
-            Select the platform where the incident occurred to get export instructions. Then proceed to create a cryptographic fingerprint — your file never leaves your device.
-          </p>
+          <p className="step-main-desc">{t("preserveDesc")}</p>
 
-          {/* Platform Selector */}
           <div style={{ marginBottom: "24px" }}>
             <label style={{ display: "block", fontWeight: 700, color: "var(--gray-900)", marginBottom: "12px", fontSize: "0.9375rem" }}>
-              Where did the incident occur?
+              {t("preserveWhere")}
             </label>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px" }}>
               {PLATFORM_TIPS.map((p) => (
@@ -129,10 +123,9 @@ function PreserveContent() {
             </div>
           </div>
 
-          {/* Platform Instructions */}
           <div className="platform-instructions-box">
             <div className="platform-instructions-title">
-              How to export from {platform.name}:
+              {t("preserveHowToExport")} {platform.name}:
             </div>
             <ol className="platform-instructions-list">
               {platform.steps.map((step, i) => (
@@ -145,8 +138,8 @@ function PreserveContent() {
           </div>
 
           <div className="alert alert-info" style={{ marginBottom: "24px" }}>
-            <strong>📋 Evidence Quality Reminder:</strong><br />
-            Use original, uncompressed files when possible. Forwarded or re-saved screenshots may have reduced metadata which could affect forensic analysis.
+            <strong>📋 {t("preserveQualityTitle")}</strong><br />
+            {t("preserveQualityBody")}
           </div>
 
           <button
@@ -154,24 +147,22 @@ function PreserveContent() {
             className="btn btn-primary btn-block btn-lg"
             onClick={handleContinue}
           >
-            Continue to Digital Fingerprint (Step 3) →
+            {t("preserveContinue")}
           </button>
         </div>
 
-        {/* RIGHT: Help panel */}
         <div className="step-help-col">
           <div className="step-help-card">
             <div className="step-help-header">
               <span>🔬</span>
-              <h3>What happens next?</h3>
+              <h3>SHA-256 · {jurisdiction.code}</h3>
             </div>
             <ul className="step-help-list">
               {[
-                "Your browser will compute a SHA-256 hash of your file",
-                "No file content is sent to any server",
-                "The hash creates a tamper-proof digital seal",
-                "If the file changes even 1 byte, the hash changes completely",
-                "This hash is your court-admissible evidence record",
+                t("zeroStorageNote"),
+                "SHA-256 (WebCrypto)",
+                "RFC 3161 + Ed25519",
+                jurisdiction.legal_framework_short,
               ].map((point, i) => (
                 <li key={i}>
                   <span className="step-help-check">✓</span>
@@ -184,22 +175,19 @@ function PreserveContent() {
           <div className="step-help-card">
             <div className="step-help-header">
               <span>📦</span>
-              <h4>Accepted File Types</h4>
+              <h4>PNG · JPG · TXT · JSON · EML · CSV</h4>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
               {["PNG", "JPG", "TXT", "JSON", "EML", "CSV", "MP4", "ZIP", "PDF"].map((ext) => (
                 <span key={ext} className="badge badge-neutral">{ext}</span>
               ))}
             </div>
-            <p style={{ fontSize: "0.8125rem", color: "var(--gray-600)", marginTop: "12px", marginBottom: 0, lineHeight: 1.5 }}>
-              Maximum recommended file size: 500 MB. Larger files may take longer to fingerprint.
-            </p>
           </div>
 
           <div className="step-help-card step-help-emergency">
             <div className="step-help-header">
               <span>📞</span>
-              <h4>Need Help ({jurisdiction.code})?</h4>
+              <h4>{t("supportHelplines")} ({jurisdiction.code})</h4>
             </div>
             {jurisdiction.emergency_contacts.slice(0, 2).map((c) => (
               <a key={c.name} href={c.href} target={c.href.startsWith("http") ? "_blank" : undefined} rel={c.href.startsWith("http") ? "noopener noreferrer" : undefined} className="step-emergency-link" style={{ textDecoration: "none" }}>

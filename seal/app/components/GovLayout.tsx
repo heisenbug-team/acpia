@@ -6,7 +6,7 @@ import { useGlobal } from "./GlobalProvider";
 import { SUPPORTED_LANGUAGES, type LangCode } from "@/lib/global";
 
 function UtilityBar() {
-  const { jurisdiction, jurisdictions, countryCode, setCountryCode, lang, setLang, backendStatus } = useGlobal();
+  const { jurisdiction, jurisdictions, countryCode, setCountryCode, lang, setLang, backendStatus, t } = useGlobal();
 
   const setFontSize = (size: string) => {
     document.documentElement.classList.remove("font-small", "font-large");
@@ -80,7 +80,7 @@ function UtilityBar() {
           <div className="utility-right">
             {primaryEmergency && (
               <span className="emergency-item">
-                <span>{jurisdiction.code} Emergency:</span>{" "}
+                <span>{jurisdiction.code}:</span>{" "}
                 <a href={primaryEmergency.href} className="gold-phone">{primaryEmergency.number}</a>
               </span>
             )}
@@ -107,7 +107,7 @@ function UtilityBar() {
             padding: "6px 12px",
           }}
         >
-          ⏳ Connecting to VERITAS Forensic Engine — cold start may take ~25s on free-tier cloud. Local SHA-256 sealing still runs offline immediately.
+          ⏳ {t("wakingBanner")}
         </div>
       )}
     </>
@@ -154,7 +154,7 @@ function PrimaryNav() {
 
   const links = [
     { href: "/", label: t("home") },
-    { href: "/guide?path=guardian", label: "Report / Seal" },
+    { href: "/guide?path=guardian", label: t("reportSealNav") },
     { href: "/track", label: t("trackReport") },
     { href: "/verify", label: t("verifyOffline") },
     { href: "/support", label: t("supportHelplines") },
@@ -165,14 +165,14 @@ function PrimaryNav() {
     <nav className="primary-nav" aria-label="Main Navigation">
       <div className="nav-inner">
         <div className="nav-mobile-bar">
-          <span className="nav-mobile-title">Menu Navigation</span>
+          <span className="nav-mobile-title">Menu</span>
           <button
             className="nav-hamburger"
             onClick={() => setMenuOpen(!menuOpen)}
             aria-label="Toggle navigation menu"
             aria-expanded={menuOpen}
           >
-            {menuOpen ? "✕ Close" : "☰ Menu"}
+            {menuOpen ? "✕" : "☰"}
           </button>
         </div>
 
@@ -197,7 +197,7 @@ function PrimaryNav() {
 }
 
 function MainFooter() {
-  const { jurisdiction } = useGlobal();
+  const { jurisdiction, t } = useGlobal();
   const primary = jurisdiction.emergency_contacts[0];
 
   return (
@@ -212,13 +212,12 @@ function MainFooter() {
                   VERITAS GLOBAL SEAL
                 </div>
                 <div style={{ fontSize: "0.75rem", color: "rgba(255,255,255,0.65)" }}>
-                  Cross-Border Digital Evidence Preservation
+                  {t("brandSub")}
                 </div>
               </div>
             </div>
             <p style={{ fontSize: "0.8125rem", color: "rgba(255,255,255,0.7)", lineHeight: 1.6, marginBottom: "16px" }}>
-              Jurisdiction-aware browser evidence sealing for {jurisdiction.country_name} ({jurisdiction.code}) and
-              all global territories. Zero server-side payload storage during sealing.
+              {t("footerDesc")} ({jurisdiction.country_name} · {jurisdiction.code})
             </p>
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
               <span className="footer-badge">{jurisdiction.legal_framework_short}</span>
@@ -230,18 +229,18 @@ function MainFooter() {
 
           <div className="footer-links-area">
             <div className="footer-col">
-              <h4>Platform Modules</h4>
+              <h4>Modules</h4>
               <ul>
-                <li><Link href="/guide?path=guardian">GUARD — Child &amp; Vulnerable Safety</Link></li>
-                <li><Link href="/dispute">FAIR — Blind Dual Dispute</Link></li>
-                <li><Link href="/seal?path=trace">TRACE — Financial Fraud &amp; FX</Link></li>
-                <li><Link href="/seal?path=civic">CIVIC — Marketplace &amp; Rental</Link></li>
-                <li><Link href="/verify">Offline Proof Verification (/verify)</Link></li>
+                <li><Link href="/guide?path=guardian">{t("moduleGuard")}</Link></li>
+                <li><Link href="/dispute">{t("moduleFair")}</Link></li>
+                <li><Link href="/seal?path=trace">{t("moduleTrace")}</Link></li>
+                <li><Link href="/seal?path=civic">{t("moduleCivic")}</Link></li>
+                <li><Link href="/verify">{t("verifyOffline")} (/verify)</Link></li>
               </ul>
             </div>
 
             <div className="footer-col">
-              <h4>Official Portals ({jurisdiction.code})</h4>
+              <h4>{t("supportPortalsHeading")} ({jurisdiction.code})</h4>
               <ul>
                 {jurisdiction.official_portals.map((p) => (
                   <li key={p.url}>
@@ -254,7 +253,7 @@ function MainFooter() {
             </div>
 
             <div className="footer-col">
-              <h4>Support &amp; Helplines ({jurisdiction.country_name})</h4>
+              <h4>{t("supportHelplines")} ({jurisdiction.country_name})</h4>
               <ul>
                 {jurisdiction.emergency_contacts.map((c) => (
                   <li key={c.name}>
@@ -270,10 +269,8 @@ function MainFooter() {
         </div>
 
         <div className="footer-emergency-box">
-          <strong>⚠️ VERITAS GLOBAL SEAL is an evidence preservation system, not a 24/7 emergency dispatcher.</strong>
-          <br />
-          If anyone is in immediate physical danger in {jurisdiction.country_name}, call{" "}
-          <a href={primary?.href || "tel:112"}>{primary?.number || "112"}</a> immediately.
+          <strong>⚠️ VERITAS GLOBAL SEAL</strong> —{" "}
+          <a href={primary?.href || "tel:112"}>{primary?.number || "112"}</a> ({jurisdiction.country_name})
         </div>
 
         <div className="footer-bottom">

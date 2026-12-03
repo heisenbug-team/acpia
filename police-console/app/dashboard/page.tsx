@@ -3,34 +3,55 @@ import { Shell } from "../components/Shell";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { API_BASE, MODULE_META, formatDualTimestamp } from "@/lib/global";
+import { API_BASE, MODULE_META, formatDualTimestamp, getModuleBadgeStyle } from "@/lib/global";
+import { getAuthHeaders } from "@/lib/auth";
+import { useConsole } from "../components/ConsoleProvider";
+
+interface CaseSummary {
+  id: string;
+  reference: string;
+  title: string;
+  module?: string;
+  case_type?: string;
+  jurisdiction_code?: string;
+  language_tags?: string[];
+  evidence_count?: number;
+  leads_pending?: number;
+}
+
+interface InboundSummary {
+  reference: string;
+  path_taken?: string;
+  sealed_at: string;
+}
 
 export default function Dashboard() {
   const router = useRouter();
-  const [cases, setCases] = useState<any[]>([]);
-  const [inbound, setInbound] = useState<any[]>([]);
+  const { t } = useConsole();
+  const [cases, setCases] = useState<CaseSummary[]>([]);
+  const [inbound, setInbound] = useState<InboundSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [moduleFilter, setModuleFilter] = useState<string>("all");
 
+  const fetchDashboard = async () => {
+    setLoading(true);
+    try {
+      const headers = getAuthHeaders();
+      const [casesRes, inboundRes] = await Promise.all([
+        fetch(`${API_BASE}/api/v1/cases`, { headers }),
+        fetch(`${API_BASE}/api/v1/inbound`, { headers }),
+      ]);
+
+      if (casesRes.ok) setCases(await casesRes.json());
+      if (inboundRes.ok) setInbound(await inboundRes.json());
+    } catch (e) {
+      console.error("Dashboard data load error:", e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchDashboard = async () => {
-      try {
-        const token = localStorage.getItem("acpia_token");
-        const headers = { Authorization: `Bearer ${token}` };
-
-        const [casesRes, inboundRes] = await Promise.all([
-          fetch(`${API_BASE}/api/v1/cases`, { headers }),
-          fetch(`${API_BASE}/api/v1/inbound`, { headers }),
-        ]);
-
-        if (casesRes.ok) setCases(await casesRes.json());
-        if (inboundRes.ok) setInbound(await inboundRes.json());
-      } catch (e) {
-        console.error("Dashboard data load error:", e);
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchDashboard();
   }, []);
 
@@ -42,18 +63,18 @@ export default function Dashboard() {
   const totalLeads = filteredCases.reduce((sum, c) => sum + (c.leads_pending || 0), 0);
 
   return (
-    <Shell title="Operational Intelligence Dashboard">
+    <Shell title={t("dashboard")}>
       <div className="page-header">
         <div>
-          <h1>VERITAS Global Operations &amp; Triage Dashboard</h1>
-          <p>Real-time oversight across GUARD, FAIR, TRACE, and CIVIC ledgers with multilingual NLP &amp; dual-timezone normalization.</p>
+          <h1>{t("dashboardTitle")}</h1>
+          <p>{t("dashboardSub")}</p>
         </div>
         <div style={{ display: "flex", gap: "10px" }}>
-          <button className="btn btn-secondary btn-sm" onClick={() => window.location.reload()}>
-            ↻ Refresh Data
+          <button className="btn btn-secondary btn-sm" onClick={fetchDashboard}>
+            {t("refreshData")}
           </button>
           <Link href="/cases" className="btn btn-primary btn-sm">
-            View All Cases →
+            {t("viewAllCases")}
           </Link>
         </div>
       </div>
@@ -62,17 +83,26 @@ export default function Dashboard() {
         {/* 4-Module Filter Pills */}
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "18px", alignItems: "center" }}>
           <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--gray-600)", textTransform: "uppercase" }}>
-            Filter Module:
+            {t("filterModule")}
           </span>
-          {(["all", "guard", "fair", "trace", "civic"] as const).map((mod) => (
-            <button
-              key={mod}
-              onClick={() => setModuleFilter(mod)}
-              className={`btn btn-sm ${moduleFilter === mod ? "btn-primary" : "btn-secondary"}`}
-            >
-              {mod === "all" ? "ALL MODULES" : MODULE_META[mod].label}
-            </button>
-          ))}
+          {(["all", "guard", "fair", "trace", "civic"] as const).map((mod) => {
+            const active = moduleFilter === mod;
+            const meta = mod !== "all" ? MODULE_META[mod] : null;
+            return (
+              <button
+                key={mod}
+                onClick={() => setModuleFilter(mod)}
+                className={`btn btn-sm ${active ? "btn-primary" : "btn-secondary"}`}
+                style={
+                  active && meta
+                    ? { background: meta.color, borderColor: meta.color, color: "#fff" }
+                    : undefined
+                }
+              >
+                {mod === "all" ? t("allModules") : meta?.label}
+              </button>
+            );
+          })}
         </div>
 
         <div className="summary-grid">
@@ -135,7 +165,7 @@ export default function Dashboard() {
                       return (
                         <tr key={r.reference} onClick={() => router.push(`/inbound/${r.reference}`)}>
                           <td className="mono" style={{ fontWeight: 700, color: "var(--primary)" }}>{r.reference}</td>
-                          <td><span className="badge badge-neutral">{r.path_taken?.replace("_", " ")}</span></td>
+                          <td><span className="badge badge-neutral">{r.path_taken?.replace(/_/g, " ")}</span></td>
                           <td style={{ fontSize: "0.72rem", color: "var(--gray-600)" }}>
                             {dt.local}<br /><code>{dt.utc}</code>
                           </td>
@@ -157,7 +187,7 @@ export default function Dashboard() {
                 <span className="badge badge-info">{filteredCases.length}</span>
               </div>
               <Link href="/cases" style={{ fontSize: "0.8125rem", fontWeight: 700 }}>
-                View All Cases →
+                {t("viewAllCases")}
               </Link>
             </div>
 
@@ -192,7 +222,7 @@ export default function Dashboard() {
                           <td style={{ fontWeight: 600 }}>{c.title}</td>
                           <td>
                             <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
-                              <span className={`badge ${mod === "guard" ? "badge-guard" : "badge-fair"}`}>
+                              <span className="badge" style={getModuleBadgeStyle(mod)}>
                                 {mod.toUpperCase()}
                               </span>
                               {langs.slice(0, 3).map((lt) => (
@@ -202,7 +232,7 @@ export default function Dashboard() {
                           </td>
                           <td>{c.evidence_count} files</td>
                           <td>
-                            {c.leads_pending > 0 ? (
+                            {(c.leads_pending ?? 0) > 0 ? (
                               <span className="badge badge-warning">{c.leads_pending} Pending</span>
                             ) : (
                               <span className="badge badge-success">✓ Clear</span>

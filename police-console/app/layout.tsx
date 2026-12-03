@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { ConsoleProvider } from "./components/ConsoleProvider";
 
 export const metadata: Metadata = {
   title: "VERITAS Console — Digital Evidence Forensic Workstation",
@@ -24,7 +25,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
       </head>
-      <body>{children}</body>
+      <body>
+        <ConsoleProvider>{children}</ConsoleProvider>
+      </body>
     </html>
   );
 }
