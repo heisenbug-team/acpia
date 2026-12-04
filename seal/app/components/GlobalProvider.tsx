@@ -1,7 +1,8 @@
 "use client";
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   API_BASE,
+  DEFAULT_FEATURED_JURISDICTIONS,
   DEFAULT_GLOBAL_PROFILE,
   detectBrowserLocale,
   detectBrowserTimezone,
@@ -56,15 +57,16 @@ function resolveInitialLang(): LangCode {
 
 export function GlobalProvider({ children }: { children: React.ReactNode }) {
   const [jurisdiction, setJurisdiction] = useState<JurisdictionProfile>(DEFAULT_GLOBAL_PROFILE);
-  const [jurisdictions, setJurisdictions] = useState<JurisdictionSummary[]>([]);
+  const [jurisdictions, setJurisdictions] = useState<JurisdictionSummary[]>(DEFAULT_FEATURED_JURISDICTIONS);
   const [countryCode, setCountryCodeState] = useState<string>("AUTO");
   const [lang, setLangState] = useState<LangCode>("en");
-  const [sourceTimezone, setSourceTimezone] = useState<string>("UTC");
+  const [sourceTimezone, setSourceTimezoneState] = useState<string>("UTC");
   const [backendStatus, setBackendStatus] = useState<"checking" | "ready" | "waking">("checking");
+  const tzManualRef = useRef<boolean>(false);
 
   useEffect(() => {
     const tz = detectBrowserTimezone();
-    setSourceTimezone(tz);
+    setSourceTimezoneState(tz);
 
     const savedCountry = localStorage.getItem("veritas_country") || "AUTO";
     setCountryCodeState(savedCountry);
@@ -127,12 +129,27 @@ export function GlobalProvider({ children }: { children: React.ReactNode }) {
     fetch(`${API_BASE}/api/v1/jurisdictions/resolve?${params.toString()}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data?.code) setJurisdiction(data);
+        if (data?.code) {
+          setJurisdiction(data);
+          if (!tzManualRef.current) {
+            if (countryCode && countryCode !== "AUTO" && data.default_timezone && data.default_timezone !== "UTC") {
+              setSourceTimezoneState(data.default_timezone);
+            } else {
+              setSourceTimezoneState(tz);
+            }
+          }
+        }
       })
       .catch(() => {});
   }, [countryCode]);
 
+  const setSourceTimezone = useCallback((tz: string) => {
+    tzManualRef.current = true;
+    setSourceTimezoneState(tz);
+  }, []);
+
   const setCountryCode = useCallback((code: string) => {
+    tzManualRef.current = false;
     setCountryCodeState(code);
     try {
       localStorage.setItem("veritas_country", code);

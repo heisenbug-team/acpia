@@ -14,7 +14,15 @@ function DisputeContent() {
   const [code, setCode] = useState("");
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [scope, setScope] = useState<{ role: string; scope_summary: string; case_reference: string; already_submitted: boolean } | null>(null);
+  const [scope, setScope] = useState<{
+    role: string;
+    scope_summary: string;
+    case_reference: string;
+    jurisdiction_code?: string;
+    country_name?: string;
+    legal_framework?: string;
+    already_submitted: boolean;
+  } | null>(null);
 
   const [sealing, setSealing] = useState(false);
   const [results, setResults] = useState<SealResult[]>([]);
@@ -155,7 +163,12 @@ function DisputeContent() {
                 <span className="mono" style={{ fontSize: "0.8125rem", color: "var(--gray-600)" }}>
                   {scope.case_reference}
                 </span>
-                <span className="badge badge-neutral">TZ: {sourceTimezone}</span>
+                {scope.jurisdiction_code && (
+                  <span className="badge badge-gold">
+                    Governing Case: {scope.country_name || scope.jurisdiction_code} ({scope.jurisdiction_code})
+                  </span>
+                )}
+                <span className="badge badge-neutral">Your TZ: {sourceTimezone}</span>
               </div>
 
               <h2 style={{ fontSize: "1.35rem", color: "var(--primary)", marginBottom: "12px" }}>
@@ -301,13 +314,29 @@ function DisputeContent() {
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">IANA Timezone</label>
-                  <input
+                  <label className="form-label">Your Local IANA Timezone</label>
+                  <select
                     className="input"
                     value={sourceTimezone}
                     onChange={(e) => setSourceTimezone(e.target.value)}
-                    placeholder="Asia/Singapore"
-                  />
+                  >
+                    {Array.from(
+                      new Set([
+                        sourceTimezone,
+                        jurisdiction.default_timezone,
+                        "Europe/London",
+                        "Asia/Singapore",
+                        "Asia/Kolkata",
+                        "America/New_York",
+                        "Europe/Berlin",
+                        "Australia/Sydney",
+                        "Asia/Tokyo",
+                        "UTC",
+                      ].filter(Boolean))
+                    ).map((tz) => (
+                      <option key={tz} value={tz}>{tz}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
 

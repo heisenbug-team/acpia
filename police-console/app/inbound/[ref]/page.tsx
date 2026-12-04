@@ -19,6 +19,9 @@ interface InboundArtifact {
 interface InboundReportDetail {
   reference: string;
   path_taken?: string;
+  jurisdiction_code?: string;
+  module?: string;
+  source_timezone?: string;
   sealed_at: string;
   statement?: string | null;
   claimed?: boolean;
@@ -31,11 +34,12 @@ interface ExistingCaseOption {
   title: string;
   module?: string;
   case_type?: string;
+  jurisdiction_code?: string;
 }
 
 export default function InboundDetail({ params }: { params: { ref: string } }) {
   const router = useRouter();
-  const { jurisdictions, countryCode } = useConsole();
+  const { jurisdictions, countryCode, isGlobalDesk } = useConsole();
 
   const [report, setReport] = useState<InboundReportDetail | null>(null);
   const [cases, setCases] = useState<ExistingCaseOption[]>([]);
@@ -67,6 +71,8 @@ export default function InboundDetail({ params }: { params: { ref: string } }) {
           const repData = await repRes.json();
           setReport(repData);
           setNewTitle(`Inbound ${repData.reference}`);
+          if (repData.module) setNewModule(repData.module);
+          if (repData.jurisdiction_code) setNewJurisdiction(repData.jurisdiction_code);
         } else {
           setError("Inbound report not found.");
         }
@@ -216,6 +222,17 @@ export default function InboundDetail({ params }: { params: { ref: string } }) {
 
             <div>
               <div style={{ fontSize: "0.75rem", color: "var(--gray-600)", fontWeight: 700, textTransform: "uppercase" }}>
+                Sealed Jurisdiction &amp; Source TZ
+              </div>
+              <div style={{ fontSize: "0.8125rem", marginTop: "2px" }}>
+                <span className="badge badge-gold">{report.jurisdiction_code || "GLOBAL"}</span>{" "}
+                {report.module && <span className="badge badge-info">{report.module.toUpperCase()}</span>}{" "}
+                <code className="mono">{report.source_timezone || "UTC"}</code>
+              </div>
+            </div>
+
+            <div>
+              <div style={{ fontSize: "0.75rem", color: "var(--gray-600)", fontWeight: 700, textTransform: "uppercase" }}>
                 Sealed Timestamp (Local / UTC)
               </div>
               <div style={{ fontSize: "0.8125rem", marginTop: "2px" }}>
@@ -331,6 +348,7 @@ export default function InboundDetail({ params }: { params: { ref: string } }) {
                       className="input"
                       value={newJurisdiction}
                       onChange={(e) => setNewJurisdiction(e.target.value)}
+                      disabled={!isGlobalDesk}
                     >
                       {jurisdictions.length > 0 ? (
                         jurisdictions.map((j) => (
@@ -375,7 +393,7 @@ export default function InboundDetail({ params }: { params: { ref: string } }) {
                     <option value="">-- Select an existing case ({filteredCases.length} matching) --</option>
                     {filteredCases.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.reference} · [{(c.module || c.case_type || "guard").toUpperCase()}] {c.title}
+                        {c.reference} · [{c.jurisdiction_code || "GLOBAL"} / {(c.module || c.case_type || "guard").toUpperCase()}] {c.title}
                       </option>
                     ))}
                   </select>

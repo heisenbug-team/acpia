@@ -199,7 +199,7 @@ export default function TrackPage() {
 
             <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
               <a
-                href={`${API_BASE}/api/v1/seal/reports/${status.reference}/certificate`}
+                href={`${API_BASE}/api/v1/seal/reports/${status.reference}/certificate?country=${encodeURIComponent(status.jurisdiction_code || "GLOBAL")}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn-secondary btn-sm"
@@ -207,7 +207,7 @@ export default function TrackPage() {
                 {t("certDownloadPdf")}
               </a>
               <a
-                href={`${API_BASE}/api/v1/seal/reports/${status.reference}/bundle`}
+                href={`${API_BASE}/api/v1/seal/reports/${status.reference}/bundle?country=${encodeURIComponent(status.jurisdiction_code || "GLOBAL")}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn-primary btn-sm"

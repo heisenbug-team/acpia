@@ -3,10 +3,10 @@ import secrets
 from datetime import datetime
 from typing import Optional
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, or_
 
 from app.database import get_db
 from app.models.case import Case
@@ -65,6 +65,7 @@ async def _case_language_tags(db: AsyncSession, case_id: UUID) -> list[str]:
 @router.get("", response_model=list[CaseOut])
 async def list_cases(
     module: Optional[str] = None,
+    jurisdiction: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -74,6 +75,9 @@ async def list_cases(
         q = q.where(scope)
     if module and module.lower() in ("guard", "fair", "trace", "civic"):
         q = q.where(Case.module == module.lower())
+    if jurisdiction and jurisdiction.strip().upper() not in ("", "ALL", "GLOBAL"):
+        jcode = get_jurisdiction(jurisdiction).code
+        q = q.where(or_(Case.jurisdiction_code == jcode, Case.shared_with.contains([jcode])))
     result = await db.execute(q.order_by(Case.created_at.desc()))
     cases = result.scalars().all()
 

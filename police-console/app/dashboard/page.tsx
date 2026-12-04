@@ -1,6 +1,6 @@
 "use client";
 import { Shell } from "../components/Shell";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { API_BASE, MODULE_META, formatDualTimestamp, getModuleBadgeStyle } from "@/lib/global";
@@ -14,6 +14,7 @@ interface CaseSummary {
   module?: string;
   case_type?: string;
   jurisdiction_code?: string;
+  shared_with?: string[];
   language_tags?: string[];
   evidence_count?: number;
   leads_pending?: number;
@@ -22,24 +23,29 @@ interface CaseSummary {
 interface InboundSummary {
   reference: string;
   path_taken?: string;
+  jurisdiction_code?: string;
+  module?: string;
   sealed_at: string;
 }
 
 export default function Dashboard() {
   const router = useRouter();
-  const { t } = useConsole();
+  const { t, countryCode, isGlobalDesk, profile } = useConsole();
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [inbound, setInbound] = useState<InboundSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [moduleFilter, setModuleFilter] = useState<string>("all");
 
-  const fetchDashboard = async () => {
+  const fetchDashboard = useCallback(async () => {
     setLoading(true);
     try {
       const headers = getAuthHeaders();
+      const qs = isGlobalDesk && countryCode && countryCode !== "GLOBAL"
+        ? `?jurisdiction=${encodeURIComponent(countryCode)}`
+        : "";
       const [casesRes, inboundRes] = await Promise.all([
-        fetch(`${API_BASE}/api/v1/cases`, { headers }),
-        fetch(`${API_BASE}/api/v1/inbound`, { headers }),
+        fetch(`${API_BASE}/api/v1/cases${qs}`, { headers }),
+        fetch(`${API_BASE}/api/v1/inbound${qs}`, { headers }),
       ]);
 
       if (casesRes.ok) setCases(await casesRes.json());
@@ -49,11 +55,11 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [countryCode, isGlobalDesk]);
 
   useEffect(() => {
     fetchDashboard();
-  }, []);
+  }, [fetchDashboard]);
 
   const filteredCases = cases.filter((c) =>
     moduleFilter === "all" ? true : (c.module || c.case_type || "guard").toLowerCase() === moduleFilter
@@ -80,6 +86,19 @@ export default function Dashboard() {
       </div>
 
       <div className="page-body">
+        {profile && (
+          <div className="alert alert-info" style={{ marginBottom: "16px", fontSize: "0.8125rem", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+            <div>
+              <strong>🏛️ Active Constituency: {profile.country_name} ({profile.code})</strong>{" "}
+              &bull; {profile.legal_framework_short}
+              {profile.constituency_level && <div style={{ fontSize: "0.75rem", color: "var(--gray-700)", marginTop: "2px" }}>{profile.constituency_level} — {profile.governing_authority}</div>}
+            </div>
+            <span className="badge badge-gold">
+              {isGlobalDesk ? (countryCode === "GLOBAL" ? "GLOBAL DESK (ALL COUNTRIES)" : `FILTERED: ${countryCode}`) : `TENANT LOCKED: ${profile.code}`}
+            </span>
+          </div>
+        )}
+
         {/* 4-Module Filter Pills */}
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "18px", alignItems: "center" }}>
           <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--gray-600)", textTransform: "uppercase" }}>
@@ -164,7 +183,12 @@ export default function Dashboard() {
                       const dt = formatDualTimestamp(r.sealed_at);
                       return (
                         <tr key={r.reference} onClick={() => router.push(`/inbound/${r.reference}`)}>
-                          <td className="mono" style={{ fontWeight: 700, color: "var(--primary)" }}>{r.reference}</td>
+                          <td className="mono" style={{ fontWeight: 700, color: "var(--primary)" }}>
+                            {r.reference}
+                            {r.jurisdiction_code && (
+                              <div><span className="badge badge-neutral" style={{ fontSize: "0.625rem" }}>{r.jurisdiction_code}</span></div>
+                            )}
+                          </td>
                           <td><span className="badge badge-neutral">{r.path_taken?.replace(/_/g, " ")}</span></td>
                           <td style={{ fontSize: "0.72rem", color: "var(--gray-600)" }}>
                             {dt.local}<br /><code>{dt.utc}</code>
@@ -216,7 +240,10 @@ export default function Dashboard() {
                           <td className="mono" style={{ fontWeight: 700, color: "var(--primary)" }}>
                             {c.reference}
                             {c.jurisdiction_code && (
-                              <div style={{ fontSize: "0.65rem", color: "var(--gray-500)" }}>{c.jurisdiction_code}</div>
+                              <div style={{ fontSize: "0.65rem", color: "var(--gray-500)" }}>
+                                {c.jurisdiction_code}
+                                {(c.shared_with?.length ?? 0) > 0 ? ` → ${c.shared_with?.join(", ")}` : ""}
+                              </div>
                             )}
                           </td>
                           <td style={{ fontWeight: 600 }}>{c.title}</td>

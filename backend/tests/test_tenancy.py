@@ -37,3 +37,32 @@ def test_global_desk_and_admin_see_everything():
 def test_sealed_report_routing_by_country():
     assert can_access_jurisdiction(user("GB"), "GB")
     assert not can_access_jurisdiction(user("GB"), "SG")
+
+
+def test_every_country_has_constituency_and_tenancy_parity():
+    from app.core.jurisdictions import get_jurisdiction, list_jurisdictions
+
+    # UK alias normalizes cleanly to GB
+    assert get_jurisdiction("UK").code == "GB"
+
+    all_countries = list_jurisdictions()
+    assert len(all_countries) > 150
+    for item in all_countries:
+        prof = get_jurisdiction(item["code"])
+        assert prof.code == item["code"]
+        assert prof.constituency_level
+        assert prof.governing_authority
+        assert prof.subnational_note
+        assert prof.legal_framework_short
+        assert prof.default_timezone
+        assert prof.default_currency
+        assert len(prof.emergency_contacts) >= 1
+        assert len(prof.official_portals) >= 1
+
+        officer = user(prof.code)
+        own_case = case(prof.code)
+        assert can_access_case(officer, own_case)
+        if prof.code != "GLOBAL":
+            other = "SG" if prof.code != "SG" else "GB"
+            assert not can_access_case(officer, case(other))
+            assert can_access_case(officer, case(other, shared=[prof.code]))

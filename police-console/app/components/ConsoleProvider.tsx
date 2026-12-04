@@ -40,8 +40,25 @@ export interface ConsoleJurisdictionProfile extends ConsoleJurisdictionSummary {
   admissibility_clause?: string;
   privacy_notice?: string;
   default_language?: string;
+  constituency_level?: string;
+  governing_authority?: string;
+  subnational_note?: string;
   emergency_contacts?: { name: string; number: string; description: string }[];
 }
+
+const DEFAULT_CONSOLE_JURISDICTIONS: ConsoleJurisdictionSummary[] = [
+  { code: "GLOBAL", country_name: "International / Any Jurisdiction", region: "Global", legal_framework_short: "ISO/IEC 27037:2012 · UNCITRAL", default_currency: "USD", default_timezone: "UTC", emergency_number: "112", featured: true },
+  { code: "SG", country_name: "Singapore", region: "ASEAN / Asia-Pacific", legal_framework_short: "Evidence Act §35 & §116A · PDPA", default_currency: "SGD", default_timezone: "Asia/Singapore", emergency_number: "999", featured: true },
+  { code: "GB", country_name: "United Kingdom", region: "Europe", legal_framework_short: "Civil Evidence Act 1995 · PACE", default_currency: "GBP", default_timezone: "Europe/London", emergency_number: "999", featured: true },
+  { code: "US", country_name: "United States", region: "North America", legal_framework_short: "FRE 901 & 902(13)-(14)", default_currency: "USD", default_timezone: "America/New_York", emergency_number: "911", featured: true },
+  { code: "EU", country_name: "European Union (eIDAS / GDPR)", region: "Europe", legal_framework_short: "eIDAS Reg. 910/2014 · GDPR", default_currency: "EUR", default_timezone: "Europe/Berlin", emergency_number: "112", featured: true },
+  { code: "IN", country_name: "India", region: "South Asia", legal_framework_short: "BSA 2023 §63(4) · IT Act §65B", default_currency: "INR", default_timezone: "Asia/Kolkata", emergency_number: "112", featured: true },
+  { code: "AU", country_name: "Australia", region: "Oceania", legal_framework_short: "Evidence Act 1995 §146 · Privacy Act", default_currency: "AUD", default_timezone: "Australia/Sydney", emergency_number: "000", featured: true },
+  { code: "CA", country_name: "Canada", region: "North America", legal_framework_short: "Canada Evidence Act §31.1–31.8", default_currency: "CAD", default_timezone: "America/Toronto", emergency_number: "911", featured: true },
+  { code: "MY", country_name: "Malaysia", region: "ASEAN / Asia-Pacific", legal_framework_short: "Evidence Act 1950 §90A · PDPA", default_currency: "MYR", default_timezone: "Asia/Kuala_Lumpur", emergency_number: "999", featured: true },
+  { code: "JP", country_name: "Japan", region: "East Asia", legal_framework_short: "Act on Electronic Signatures · APPI", default_currency: "JPY", default_timezone: "Asia/Tokyo", emergency_number: "110", featured: true },
+  { code: "AE", country_name: "United Arab Emirates", region: "Middle East", legal_framework_short: "UAE Federal Decree-Law No. 46/2021", default_currency: "AED", default_timezone: "Asia/Dubai", emergency_number: "999", featured: true },
+];
 
 const ConsoleContext = createContext<ConsoleContextValue>({
   lang: "en",
@@ -63,7 +80,7 @@ const COUNTRY_KEY = "veritas_console_country";
 export function ConsoleProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<ConsoleLangCode>("en");
   const [countryCode, setCountryCodeState] = useState<string>("SG");
-  const [jurisdictions, setJurisdictions] = useState<ConsoleJurisdictionSummary[]>([]);
+  const [jurisdictions, setJurisdictions] = useState<ConsoleJurisdictionSummary[]>(DEFAULT_CONSOLE_JURISDICTIONS);
   const [backendStatus, setBackendStatus] = useState<BackendHealthStatus>("checking");
   const [officer, setOfficer] = useState<AuthUser | null>(null);
   const [profile, setProfile] = useState<ConsoleJurisdictionProfile | null>(null);

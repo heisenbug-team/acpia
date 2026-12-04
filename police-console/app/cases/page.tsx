@@ -1,6 +1,6 @@
 "use client";
 import { Shell } from "../components/Shell";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { API_BASE, MODULE_META, getModuleBadgeStyle } from "@/lib/global";
 import { getAuthHeaders } from "@/lib/auth";
@@ -14,6 +14,7 @@ interface CaseListItem {
   module?: string;
   case_type?: string;
   jurisdiction_code?: string;
+  shared_with?: string[];
   language_tags?: string[];
   evidence_count?: number;
   leads_pending?: number;
@@ -58,20 +59,23 @@ export default function CasesList() {
     }
   }, [countryCode]);
 
-  const fetchCases = async () => {
+  const fetchCases = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/cases`, {
+      const qs = isGlobalDesk && countryCode && countryCode !== "GLOBAL"
+        ? `?jurisdiction=${encodeURIComponent(countryCode)}`
+        : "";
+      const res = await fetch(`${API_BASE}/api/v1/cases${qs}`, {
         headers: getAuthHeaders(),
       });
       if (res.ok) setCases(await res.json());
     } finally {
       setLoading(false);
     }
-  };
+  }, [countryCode, isGlobalDesk]);
 
   useEffect(() => {
     fetchCases();
-  }, []);
+  }, [fetchCases]);
 
   const createStandardCase = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -453,7 +457,16 @@ export default function CasesList() {
                             ))}
                           </div>
                         </td>
-                        <td><span className="badge badge-neutral">{c.jurisdiction_code || "GLOBAL"}</span></td>
+                        <td>
+                          <span className="badge badge-neutral">{c.jurisdiction_code || "GLOBAL"}</span>
+                          {(c.shared_with?.length ?? 0) > 0 && (
+                            <div style={{ marginTop: "3px", display: "flex", gap: "3px", flexWrap: "wrap" }}>
+                              {c.shared_with?.map((sc) => (
+                                <span key={sc} className="badge badge-info" style={{ fontSize: "0.6rem" }}>→ {sc}</span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
                         <td>
                           {c.status === "awaiting_submissions" ? (
                             <span className="badge badge-warning">Awaiting Submissions</span>

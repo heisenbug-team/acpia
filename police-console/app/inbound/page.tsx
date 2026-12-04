@@ -1,6 +1,6 @@
 "use client";
 import { Shell } from "../components/Shell";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { API_BASE, formatDualTimestamp } from "@/lib/global";
 import { getAuthHeaders } from "@/lib/auth";
@@ -11,20 +11,25 @@ const API = API_BASE;
 interface InboundQueueItem {
   reference: string;
   path_taken?: string;
+  jurisdiction_code?: string;
+  module?: string;
   sealed_at: string;
 }
 
 export default function InboundList() {
   const router = useRouter();
-  const { t } = useConsole();
+  const { t, countryCode, isGlobalDesk } = useConsole();
   const [inbound, setInbound] = useState<InboundQueueItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
 
-  const fetchInbound = async () => {
+  const fetchInbound = useCallback(async () => {
     try {
-      const res = await fetch(`${API}/api/v1/inbound`, {
+      const qs = isGlobalDesk && countryCode && countryCode !== "GLOBAL"
+        ? `?jurisdiction=${encodeURIComponent(countryCode)}`
+        : "";
+      const res = await fetch(`${API}/api/v1/inbound${qs}`, {
         headers: getAuthHeaders(),
       });
       if (res.ok) {
@@ -36,13 +41,13 @@ export default function InboundList() {
       setLoading(false);
       setLastRefresh(new Date());
     }
-  };
+  }, [countryCode, isGlobalDesk]);
 
   useEffect(() => {
     fetchInbound();
     const interval = setInterval(fetchInbound, 30000);
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchInbound]);
 
   const filtered = inbound.filter((r) =>
     r.reference?.toLowerCase().includes(search.toLowerCase()) ||
@@ -100,6 +105,7 @@ export default function InboundList() {
                 <thead>
                   <tr>
                     <th>Reference Locator</th>
+                    <th>Jurisdiction</th>
                     <th>Intake Category</th>
                     <th>Sealed Timestamp (Local / UTC)</th>
                     <th>Integrity Verification</th>
@@ -113,6 +119,10 @@ export default function InboundList() {
                       <tr key={r.reference} onClick={() => router.push(`/inbound/${r.reference}`)}>
                         <td className="mono" style={{ fontWeight: 700, color: "var(--primary)" }}>
                           {r.reference}
+                        </td>
+                        <td>
+                          <span className="badge badge-gold">{r.jurisdiction_code || "GLOBAL"}</span>{" "}
+                          {r.module && <span className="badge badge-neutral" style={{ fontSize: "0.625rem" }}>{r.module.toUpperCase()}</span>}
                         </td>
                         <td>
                           <span className="badge badge-neutral">{r.path_taken?.replace(/_/g, " ")}</span>

@@ -46,7 +46,7 @@ async def login(req: LoginRequest, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
     home = norm(user.jurisdiction_code)
-    chosen = norm(req.country) if req.country and req.country.upper() != "AUTO" else home
+    chosen = get_jurisdiction(req.country).code if req.country and req.country.strip().upper() not in ("", "AUTO") else home
     if home != GLOBAL and user.role != "admin" and chosen != home:
         raise HTTPException(
             status_code=403,

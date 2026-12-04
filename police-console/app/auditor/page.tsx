@@ -4,6 +4,7 @@ import { CustodyLedger, type CustodyEntry } from "../components/CustodyLedger";
 import { useEffect, useState } from "react";
 import { API_BASE, formatDualTimestamp } from "@/lib/global";
 import { getAuthHeaders } from "@/lib/auth";
+import { useConsole } from "../components/ConsoleProvider";
 
 const API = API_BASE;
 
@@ -11,6 +12,8 @@ interface AuditCaseOption {
   id: string;
   reference: string;
   title: string;
+  jurisdiction_code?: string;
+  shared_with?: string[];
 }
 
 interface AuditReport {
@@ -38,6 +41,7 @@ interface AuditReport {
 }
 
 export default function AuditorPage() {
+  const { countryCode, isGlobalDesk } = useConsole();
   const [cases, setCases] = useState<AuditCaseOption[]>([]);
   const [caseId, setCaseId] = useState<string>("");
   const [audit, setAudit] = useState<AuditReport | null>(null);
@@ -50,11 +54,14 @@ export default function AuditorPage() {
   const [custodyError, setCustodyError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch(`${API}/api/v1/cases`, { headers: getAuthHeaders() })
+    const qs = isGlobalDesk && countryCode && countryCode !== "GLOBAL"
+      ? `?jurisdiction=${encodeURIComponent(countryCode)}`
+      : "";
+    fetch(`${API}/api/v1/cases${qs}`, { headers: getAuthHeaders() })
       .then((r) => (r.ok ? r.json() : []))
       .then(setCases)
       .catch(() => {});
-  }, []);
+  }, [countryCode, isGlobalDesk]);
 
   const runAudit = async (id: string) => {
     setCaseId(id);
@@ -142,7 +149,8 @@ export default function AuditorPage() {
                 onClick={() => runAudit(c.id)}
                 className={`btn ${caseId === c.id ? "btn-primary" : "btn-secondary"} btn-sm`}
               >
-                {c.reference} &bull; {c.title}
+                {c.reference} [{c.jurisdiction_code || "GLOBAL"}
+                {(c.shared_with?.length ?? 0) > 0 ? `→${c.shared_with?.join(",")}` : ""}] &bull; {c.title}
               </button>
             ))}
             {cases.length === 0 && (

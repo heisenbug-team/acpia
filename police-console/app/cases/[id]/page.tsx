@@ -85,7 +85,7 @@ type GraphPayload = React.ComponentProps<typeof KnowledgeGraph>["graphData"];
 type ActiveTimelinePayload = React.ComponentProps<typeof EscalationTimeline>["conversation"];
 
 export default function CaseWorkspace({ params }: { params: { id: string } }) {
-  const { countryCode, setCountryCode, jurisdictions, t } = useConsole();
+  const { countryCode, jurisdictions, t } = useConsole();
 
   const [caseData, setCaseData] = useState<CaseDetail | null>(null);
   const [evidence, setEvidence] = useState<Evidence[]>([]);
@@ -511,6 +511,11 @@ export default function CaseWorkspace({ params }: { params: { id: string } }) {
               {caseModule} {isFair ? "Dual-Blind Dispute" : "Investigation"}
             </span>
             <span className="badge badge-neutral">{caseData.jurisdiction_code || "GLOBAL"}</span>
+            {(caseData.shared_with?.length ?? 0) > 0 && caseData.shared_with?.map((sc) => (
+              <span key={sc} className="badge badge-info" title="Referred cross-border jurisdiction">
+                🌐 Referred → {sc}
+              </span>
+            ))}
             <span
               className={`badge ${
                 wsState === "connected"
@@ -549,7 +554,6 @@ export default function CaseWorkspace({ params }: { params: { id: string } }) {
             value={certCountry}
             onChange={(e) => {
               setCertCountry(e.target.value);
-              setCountryCode(e.target.value);
               setCaseJurisSynced(true);
             }}
             style={{ width: "165px", fontSize: "0.75rem", padding: "5px 8px" }}

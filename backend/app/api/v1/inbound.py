@@ -1,5 +1,5 @@
 import hashlib
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -9,6 +9,7 @@ from app.models.case import Case
 from app.models.evidence import Evidence
 from app.models.user import User
 from app.core.custody import write_custody
+from app.core.jurisdictions import get_jurisdiction
 from app.core.security import require_role
 from app.core.tenancy import can_access_case, can_access_jurisdiction, report_scope_clause
 from pydantic import BaseModel
@@ -66,6 +67,7 @@ async def sha256_of_file(path: str) -> str:
 
 @router.get("")
 async def list_inbound(
+    jurisdiction: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("investigator", "supervisor", "admin")),
 ):
@@ -74,6 +76,8 @@ async def list_inbound(
     scope = report_scope_clause(current_user, SealedReport)
     if scope is not None:
         q = q.where(scope)
+    if jurisdiction and jurisdiction.strip().upper() not in ("", "ALL", "GLOBAL"):
+        q = q.where(SealedReport.jurisdiction_code == get_jurisdiction(jurisdiction).code)
     result = await db.execute(q.order_by(SealedReport.sealed_at.desc()))
     reports = result.scalars().all()
     return [{
@@ -100,6 +104,9 @@ async def get_inbound_detail(
     return {
         "reference": report.reference,
         "path_taken": report.path_taken,
+        "jurisdiction_code": getattr(report, "jurisdiction_code", None) or "GLOBAL",
+        "module": getattr(report, "module", None) or "guard",
+        "source_timezone": getattr(report, "source_timezone", None) or "UTC",
         "statement": report.statement,
         "contact": report.contact,
         "sealed_at": report.sealed_at.isoformat(),

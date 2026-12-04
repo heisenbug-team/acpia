@@ -274,10 +274,14 @@ async def get_dispute_scope(code: str, db: AsyncSession = Depends(get_db)):
     if not dc:
         raise HTTPException(404, "No dispute found for that code.")
     case = (await db.execute(select(Case).where(Case.id == dc.case_id))).scalar_one_or_none()
+    juris = get_jurisdiction(getattr(case, "jurisdiction_code", "GLOBAL") if case else "GLOBAL")
     return {
         "role": dc.role,
         "scope_summary": dc.scope_summary,
         "case_reference": case.reference if case else None,
+        "jurisdiction_code": juris.code,
+        "country_name": juris.country_name,
+        "legal_framework": juris.legal_framework_short,
         "already_submitted": dc.report_id is not None,
     }
 
