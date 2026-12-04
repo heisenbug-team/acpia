@@ -24,7 +24,15 @@ async def stream_case(case_id: str, websocket: WebSocket, token: str = ""):
     activity (usernames, lead/contradiction/dispute events) for any case.
     """
     try:
-        decode_token(token)
+        payload = decode_token(token)
+        from app.database import AsyncSessionLocal
+        from app.core.tenancy import can_access_case
+        async with AsyncSessionLocal() as sdb:
+            user = (await sdb.execute(select(User).where(User.id == UUID(payload["sub"])))).scalar_one_or_none()
+            case = (await sdb.execute(select(Case).where(Case.id == UUID(case_id)))).scalar_one_or_none()
+            if not user or (case is not None and not can_access_case(user, case)):
+                await websocket.close(code=4403)
+                return
     except Exception:
         await websocket.close(code=4401)
         return

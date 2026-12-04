@@ -13,6 +13,10 @@ export interface AuthUser {
   id?: string;
   username: string;
   role: string;
+  /** Accredited home country (ISO alpha-2) or "GLOBAL" for the cross-border desk. */
+  jurisdiction_code?: string;
+  agency?: string | null;
+  is_global_desk?: boolean;
 }
 
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
@@ -74,13 +78,19 @@ export function getAuthUser(): AuthUser | null {
   }
 }
 
-export function saveAuthSession(token: string, user: { username: string; role: string }): void {
+export function saveAuthSession(
+  token: string,
+  user: { username: string; role: string; jurisdiction_code?: string; agency?: string | null; is_global_desk?: boolean },
+): void {
   if (typeof window === "undefined") return;
   const payload = decodeJwtPayload(token);
   const fullUser: AuthUser = {
     id: payload?.sub ? String(payload.sub) : undefined,
     username: user.username,
     role: user.role,
+    jurisdiction_code: user.jurisdiction_code || (payload?.jur ? String(payload.jur) : "GLOBAL"),
+    agency: user.agency ?? null,
+    is_global_desk: user.is_global_desk ?? (user.jurisdiction_code || "GLOBAL") === "GLOBAL",
   };
   localStorage.setItem(TOKEN_KEY, token);
   localStorage.setItem(USER_KEY, JSON.stringify(fullUser));

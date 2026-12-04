@@ -2,6 +2,7 @@
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import String, DateTime, ForeignKey
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
@@ -19,6 +20,8 @@ class Case(Base):
     module: Mapped[str] = mapped_column(String, nullable=False, default="guard")
     # guard | fair | trace | civic
     jurisdiction_code: Mapped[str] = mapped_column(String(16), nullable=False, default="GLOBAL")
+    # Countries this case was formally referred to (cross-border cooperation).
+    shared_with: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)

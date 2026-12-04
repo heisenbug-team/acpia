@@ -20,6 +20,9 @@ export function Shell({ children, title }: { children: React.ReactNode; title?: 
     setCountryCode,
     jurisdictions,
     backendStatus,
+    isGlobalDesk,
+    officer,
+    profile,
   } = useConsole();
 
   useEffect(() => {
@@ -107,7 +110,16 @@ export function Shell({ children, title }: { children: React.ReactNode; title?: 
         </div>
 
         <div className="topbar-user">
-          {jurisdictions.length > 0 && (
+          {!isGlobalDesk && (
+            <span
+              className="badge badge-gold"
+              title={`${officer?.agency || ""} — ${profile?.legal_framework_short || ""}`}
+              style={{ whiteSpace: "nowrap" }}
+            >
+              🔒 {profile?.country_name || countryCode} ({countryCode})
+            </span>
+          )}
+          {isGlobalDesk && jurisdictions.length > 0 && (
             <select
               aria-label="Console Jurisdiction Constituency"
               value={countryCode}
@@ -210,7 +222,8 @@ export function Shell({ children, title }: { children: React.ReactNode; title?: 
           <div style={{ fontSize: "0.6875rem", color: "var(--gray-500)", lineHeight: 1.4 }}>
             <strong>VERITAS Global Ledger:</strong>
             <br />
-            ISO/IEC 27037 · {countryCode} · Multi-Jurisdiction Hash Custody
+            {profile?.legal_framework_short || "ISO/IEC 27037"} · {countryCode}
+            {officer?.agency ? <><br />{officer.agency}</> : null}
           </div>
         </div>
       </aside>

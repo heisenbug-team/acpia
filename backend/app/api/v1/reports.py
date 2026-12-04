@@ -18,6 +18,7 @@ import json
 import socket
 import uuid
 from fpdf import FPDF
+from app.core.tenancy import can_access_case
 from uuid import UUID
 
 router = APIRouter(prefix="/cases", tags=["reports"])
@@ -209,6 +210,8 @@ async def get_certificate(
     case = (await db.execute(select(Case).where(Case.id == case_id))).scalars().first()
     if not case:
         raise HTTPException(404, "Case not found")
+    if not can_access_case(officer, case):
+        raise HTTPException(403, "This case belongs to another jurisdiction.")
 
     evidence_rows = (await db.execute(select(Evidence).where(Evidence.case_id == case_id))).scalars().all()
     custody_rows = (await db.execute(select(CustodyLog).where(CustodyLog.case_id == case_id).order_by(CustodyLog.at))).scalars().all()
@@ -235,6 +238,8 @@ async def get_verification_bundle(
     case = (await db.execute(select(Case).where(Case.id == case_id))).scalars().first()
     if not case:
         raise HTTPException(404, "Case not found")
+    if not can_access_case(officer, case):
+        raise HTTPException(403, "This case belongs to another jurisdiction.")
 
     evidence_rows = (await db.execute(select(Evidence).where(Evidence.case_id == case_id))).scalars().all()
     custody_rows = (await db.execute(select(CustodyLog).where(CustodyLog.case_id == case_id).order_by(CustodyLog.id))).scalars().all()
@@ -284,6 +289,8 @@ async def get_case_report(case_id: UUID, request: Request, token: str | None = Q
     case = (await db.execute(select(Case).where(Case.id == case_id))).scalars().first()
     if not case:
         raise HTTPException(404, "Case not found")
+    if not can_access_case(officer, case):
+        raise HTTPException(403, "This case belongs to another jurisdiction.")
 
     leads = (await db.execute(
         select(Lead).where(Lead.case_id == case_id, Lead.status == "confirmed")

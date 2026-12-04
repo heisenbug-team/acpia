@@ -33,11 +33,18 @@ from app.models.user import User
 log = logging.getLogger("seed")
 logging.basicConfig(level=logging.INFO)
 
+# Demo accounts: Singapore national desk (original usernames), other countries,
+# and one GLOBAL cross-border desk. All passwords are demo-only.
 USERS = [
-    {"username": "admin", "password": "password123", "role": "admin"},
-    {"username": "investigator1", "password": "password123", "role": "investigator"},
-    {"username": "supervisor1", "password": "password123", "role": "supervisor"},
-    {"username": "auditor1", "password": "password123", "role": "auditor"},
+    {"username": "admin", "password": "password123", "role": "admin", "jurisdiction_code": "GLOBAL", "agency": "VERITAS Global Operations"},
+    {"username": "investigator1", "password": "password123", "role": "investigator", "jurisdiction_code": "SG", "agency": "Singapore Police Force - Anti-Scam Command"},
+    {"username": "supervisor1", "password": "password123", "role": "supervisor", "jurisdiction_code": "SG", "agency": "Singapore Police Force - Anti-Scam Command"},
+    {"username": "auditor1", "password": "password123", "role": "auditor", "jurisdiction_code": "SG", "agency": "Singapore Independent Audit Office"},
+    {"username": "investigator_in", "password": "password123", "role": "investigator", "jurisdiction_code": "IN", "agency": "Cyber Crime Cell, India"},
+    {"username": "supervisor_in", "password": "password123", "role": "supervisor", "jurisdiction_code": "IN", "agency": "Cyber Crime Cell, India"},
+    {"username": "investigator_us", "password": "password123", "role": "investigator", "jurisdiction_code": "US", "agency": "Digital Forensics Unit, United States"},
+    {"username": "investigator_gb", "password": "password123", "role": "investigator", "jurisdiction_code": "GB", "agency": "National Cyber Crime Unit, United Kingdom"},
+    {"username": "global1", "password": "password123", "role": "supervisor", "jurisdiction_code": "GLOBAL", "agency": "International Cross-Border Desk"},
 ]
 
 
@@ -258,6 +265,8 @@ async def seed_users(ensure_tables: bool = True):
                 select(User).where(User.username == u["username"])
             )).scalar_one_or_none()
             if existing:
+                existing.jurisdiction_code = u["jurisdiction_code"]
+                existing.agency = u["agency"]
                 if u["username"] == "investigator1":
                     inv_id = existing.id
                 continue
@@ -265,6 +274,8 @@ async def seed_users(ensure_tables: bool = True):
                 username=u["username"],
                 password_hash=hash_password(u["password"]),
                 role=u["role"],
+                jurisdiction_code=u["jurisdiction_code"],
+                agency=u["agency"],
             )
             db.add(new_u)
             await db.flush()

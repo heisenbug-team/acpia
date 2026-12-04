@@ -27,7 +27,7 @@ interface DisputeCreateResult {
 
 export default function CasesList() {
   const router = useRouter();
-  const { jurisdictions, countryCode, t } = useConsole();
+  const { jurisdictions, countryCode, isGlobalDesk, t } = useConsole();
   const [cases, setCases] = useState<CaseListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -255,6 +255,8 @@ export default function CasesList() {
                         className="input"
                         value={newCaseJurisdiction}
                         onChange={(e) => setNewCaseJurisdiction(e.target.value)}
+                        disabled={!isGlobalDesk}
+                        title={isGlobalDesk ? undefined : "Cases are filed under your accredited country"}
                       >
                         {renderJurisdictionOptions()}
                       </select>
@@ -304,7 +306,7 @@ export default function CasesList() {
                       </div>
                       <div className="form-group">
                         <label className="form-label">Primary Jurisdiction</label>
-                        <select className="input" value={disputeJurisdiction} onChange={(e) => setDisputeJurisdiction(e.target.value)}>
+                        <select className="input" value={disputeJurisdiction} onChange={(e) => setDisputeJurisdiction(e.target.value)} disabled={!isGlobalDesk}>
                           {renderJurisdictionOptions()}
                         </select>
                       </div>

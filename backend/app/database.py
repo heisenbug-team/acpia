@@ -111,6 +111,16 @@ async def create_tables():
             except Exception:
                 pass
 
+        # Tenancy columns — always-run, idempotent (separate from the legacy gate above).
+        for stmt in (
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS jurisdiction_code VARCHAR(16) NOT NULL DEFAULT 'GLOBAL'",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS agency VARCHAR",
+            "ALTER TABLE cases ADD COLUMN IF NOT EXISTS shared_with JSONB NOT NULL DEFAULT '[]'::jsonb",
+            "CREATE INDEX IF NOT EXISTS ix_cases_jurisdiction ON cases (jurisdiction_code)",
+            "CREATE INDEX IF NOT EXISTS ix_sealed_reports_jurisdiction ON sealed_reports (jurisdiction_code)",
+        ):
+            await conn.execute(text(stmt))
+
     await _provision_app_role()
 
 

@@ -144,6 +144,34 @@ In global disputes, Party A may be in **Singapore (`Asia/Singapore`, UTC+8)** an
 * **Stateless Horizontal Frontends:** Both `seal` and `police-console` run on Vercel's global Edge/CDN network, ensuring sub-100ms UI loads in Singapore, India, Europe, and the US simultaneously.
 * **Client-Side Offloading:** SHA-256 hashing and initial EXIF/image preview happen in the user's browser (`Web Crypto API`), meaning zero server bandwidth is consumed for unsubmitted or hash-only evidence.
 
+### 3.6 Global Tenancy Architecture — One Platform, Every Country's Console
+Citizens choose a country on `seal`; **officers work under exactly one country on `police-console`**. Jurisdiction is the tenant.
+
+```
+Citizen (any country) ──seal──► picks country (auto-detected, overridable)
+        │  report tagged jurisdiction_code = "SG" | "IN" | "US" | "GB" | … 
+        ▼
+ Backend (single deployment, single DB, row-level jurisdiction scoping)
+   inbound queue  ──► only officers accredited for that country see it
+   case           ──► created under the officer's own jurisdiction (forced server-side)
+   certificate    ──► that country's legal template (SG Evidence Act, FRE 902, BSA §63, …)
+        ▲
+Officer (any country) ──console──► login = username + password + country
+        JWT carries { role, jur }; server rejects a country the account isn't accredited for
+```
+
+| Actor | `users.jurisdiction_code` | Sees |
+|---|---|---|
+| National investigator / supervisor / auditor | `SG`, `IN`, `US`, `GB`, … | Own country's reports and cases, plus cases formally *referred* to it |
+| Cross-border desk | `GLOBAL` | All countries (international cooperation, Interpol-style liaison) |
+| Platform admin | any | All countries |
+
+* **Enforcement is central, not per-page:** `core/tenancy.py` + `enforce_case_tenancy()` in `get_current_user` check every route carrying `case_id` (or a child id: lead, evidence, conversation, contradiction, co-sign), the WebSocket stream, PDF/bundle exports, and the inbound queue.
+* **Cross-border referral (mutual legal assistance):** a supervisor calls `POST /api/v1/cases/{id}/refer {to_jurisdiction, reason}`; the target country is added to `cases.shared_with` and the referral is written to the hash-chained custody ledger.
+* **Console UX:** country picker on login; national officers get a locked 🔒 country badge (no switching), their agency and legal framework in the sidebar; only the cross-border desk gets the country switcher. Case/dispute creation is forced to the officer's country.
+* **Onboarding a new country:** (1) its profile already exists in `jurisdictions.py` (~249 ISO entries), (2) create its officers with `jurisdiction_code` and `agency`, (3) done — no deploy, no new infrastructure.
+* **Demo accounts (`SEED_DEMO_USERS=true` only):** `investigator1`/`supervisor1`/`auditor1` (SG), `investigator_in`/`supervisor_in` (IN), `investigator_us` (US), `investigator_gb` (GB), `global1` (cross-border desk), `admin`; password `password123`.
+
 ---
 
 ## 4. 100% Free-Tier Architecture & Zero-Cost Services Stack

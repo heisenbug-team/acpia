@@ -5,6 +5,7 @@ import { KnowledgeGraph } from "../../components/KnowledgeGraph";
 import { ContradictionBoard } from "../../components/ContradictionBoard";
 import { EvidenceTile, type Evidence } from "../../components/EvidenceTile";
 import { PairPanel } from "../../components/PairPanel";
+import { CrossBorderPanel } from "../../components/CrossBorderPanel";
 import { GovernancePanel, type CoSignRequestItem } from "../../components/GovernancePanel";
 import { CustodyLedger, type CustodyEntry } from "../../components/CustodyLedger";
 import { FxConverterCard } from "../../components/FxConverterCard";
@@ -41,6 +42,7 @@ interface CaseDetail {
   case_type: string;
   module?: string;
   jurisdiction_code?: string;
+  shared_with?: string[];
   language_tags?: string[];
   created_at: string;
 }
@@ -1178,6 +1180,13 @@ export default function CaseWorkspace({ params }: { params: { id: string } }) {
           {/* Right Column: Pairing, TRACE FX Converter & Impact Ledger */}
           <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
             <PairPanel caseId={params.id} />
+
+            <CrossBorderPanel
+              caseId={params.id}
+              homeCountry={caseData.jurisdiction_code || "GLOBAL"}
+              sharedWith={caseData.shared_with || []}
+              onReferred={fetchCaseData}
+            />
 
             {(modKey === "trace" || modKey === "civic" || isFair) && (
               <FxConverterCard defaultTarget="SGD" />

@@ -10,6 +10,7 @@ from app.models.evidence import Evidence
 from app.models.user import User
 from app.core.custody import write_custody
 from app.core.security import require_role
+from app.core.tenancy import can_access_jurisdiction, report_scope_clause
 from pydantic import BaseModel
 from typing import Optional
 from uuid import UUID
@@ -69,16 +70,18 @@ async def list_inbound(
     current_user: User = Depends(require_role("investigator", "supervisor", "admin")),
 ):
     """Unclaimed sealed reports awaiting investigator triage."""
-    result = await db.execute(
-        select(SealedReport)
-        .where(SealedReport.claimed_by.is_(None))
-        .order_by(SealedReport.sealed_at.desc())
-    )
+    q = select(SealedReport).where(SealedReport.claimed_by.is_(None))
+    scope = report_scope_clause(current_user, SealedReport)
+    if scope is not None:
+        q = q.where(scope)
+    result = await db.execute(q.order_by(SealedReport.sealed_at.desc()))
     reports = result.scalars().all()
     return [{
         "reference": r.reference,
         "path_taken": r.path_taken,
         "sealed_at": r.sealed_at.isoformat(),
+        "jurisdiction_code": r.jurisdiction_code or "GLOBAL",
+        "module": r.module or "guard",
     } for r in reports]
 
 
@@ -91,6 +94,8 @@ async def get_inbound_detail(
     report = await get_report(db, reference)
     if report is None:
         raise HTTPException(404, "No sealed report with that reference.")
+    if not can_access_jurisdiction(current_user, report.jurisdiction_code):
+        raise HTTPException(403, "This report was sealed for another jurisdiction.")
 
     return {
         "reference": report.reference,
@@ -118,6 +123,8 @@ async def accept_report(reference: str, body: AcceptRequest,
         raise HTTPException(404, "No sealed report with that reference.")
     if report.claimed_by is not None:
         raise HTTPException(409, "This report has already been accepted into a case.")
+    if not can_access_jurisdiction(user, report.jurisdiction_code):
+        raise HTTPException(403, "This report was sealed for another jurisdiction.")
 
     is_fair = report.path_taken in ("complainant", "respondent")
     rep_mod = getattr(report, "module", None) or "guard"

@@ -58,6 +58,13 @@ docker compose up --build
 Or without Docker: `cd backend && pip install -e ".[dev]" && uvicorn app.main:app --port 47802`,
 then `npm install && npm run dev` in `seal/` and `police-console/` (see each `.env.example`).
 
+## Global by design
+
+Jurisdiction is the tenant. Citizens pick a country on the seal portal; officers log in under **one**
+country on the console and only see that country's reports and cases. A cross-border desk (`GLOBAL`) and
+supervisor-initiated **case referrals** handle international cooperation, all recorded in the custody ledger.
+Details: blueprint §3.6.
+
 ## Security model in one paragraph
 
 A least-privilege DB role (`veritas_app`) has `UPDATE`/`DELETE` **revoked** on `custody_log` by Postgres itself;

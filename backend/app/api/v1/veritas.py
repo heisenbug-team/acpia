@@ -161,7 +161,8 @@ async def open_dispute(
     """Opens a dual-submission dispute case (FAIR, TRACE, or CIVIC) and issues both codes."""
     import time
     mod = body.module.lower() if body.module.lower() in ("fair", "trace", "civic") else "fair"
-    juris = get_jurisdiction(body.jurisdiction_code)
+    from app.core.tenancy import is_global
+    juris = get_jurisdiction(body.jurisdiction_code if is_global(current_user) else current_user.jurisdiction_code)
     case = Case(
         reference=f"{mod.upper()}-{int(time.time())}",
         title=body.title,

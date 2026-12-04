@@ -14,7 +14,10 @@ from app.models.conversation import Conversation
 from app.models.evidence import Evidence
 from app.models.lead import Lead
 from app.models.user import User
-from app.core.security import get_current_user
+from app.core.custody import write_custody
+from app.core.jurisdictions import get_jurisdiction
+from app.core.security import get_current_user, require_role
+from app.core.tenancy import case_scope_clause, is_global, norm
 
 router = APIRouter(prefix="/cases", tags=["Cases"])
 
@@ -22,7 +25,12 @@ router = APIRouter(prefix="/cases", tags=["Cases"])
 class CaseIn(BaseModel):
     title: str
     module: str = "guard"
-    jurisdiction_code: str = "GLOBAL"
+    jurisdiction_code: Optional[str] = None  # ignored for national officers — forced to their country
+
+
+class ReferIn(BaseModel):
+    to_jurisdiction: str
+    reason: str
 
 
 class CaseOut(BaseModel):
@@ -33,6 +41,7 @@ class CaseOut(BaseModel):
     case_type: str = "guard"
     module: str = "guard"
     jurisdiction_code: str = "GLOBAL"
+    shared_with: list[str] = []
     language_tags: list[str] = []
     created_at: datetime
     evidence_count: int = 0
@@ -60,6 +69,9 @@ async def list_cases(
     current_user: User = Depends(get_current_user),
 ):
     q = select(Case).where(Case.status != "deleted")
+    scope = case_scope_clause(current_user, Case)
+    if scope is not None:
+        q = q.where(scope)
     if module and module.lower() in ("guard", "fair", "trace", "civic"):
         q = q.where(Case.module == module.lower())
     result = await db.execute(q.order_by(Case.created_at.desc()))
@@ -82,6 +94,7 @@ async def list_cases(
             case_type=c.case_type,
             module=getattr(c, "module", None) or c.case_type or "guard",
             jurisdiction_code=getattr(c, "jurisdiction_code", None) or "GLOBAL",
+            shared_with=list(c.shared_with or []),
             language_tags=tags,
             created_at=c.created_at,
             evidence_count=ev_count,
@@ -105,7 +118,7 @@ async def create_case(
         title=body.title,
         case_type=ctype,
         module=mod,
-        jurisdiction_code=(body.jurisdiction_code or "GLOBAL").upper(),
+        jurisdiction_code=(get_jurisdiction(body.jurisdiction_code).code if is_global(current_user) and body.jurisdiction_code else norm(current_user.jurisdiction_code)),
         created_by=current_user.id,
     )
     db.add(case)
@@ -150,8 +163,36 @@ async def get_case(
         case_type=case.case_type,
         module=getattr(case, "module", None) or case.case_type or "guard",
         jurisdiction_code=getattr(case, "jurisdiction_code", None) or "GLOBAL",
+        shared_with=list(case.shared_with or []),
         language_tags=tags,
         created_at=case.created_at,
         evidence_count=ev_count,
         leads_pending=leads_pending,
     )
+
+
+@router.post("/{case_id}/refer")
+async def refer_case(
+    case_id: UUID,
+    body: ReferIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("supervisor", "admin")),
+):
+    """Cross-border referral (mutual legal assistance): grants another country's
+    officers access to this case. Supervisor-only and written to the custody ledger."""
+    case = (await db.execute(select(Case).where(Case.id == case_id))).scalar_one_or_none()
+    if not case:
+        raise HTTPException(404, "Case not found")
+    target = get_jurisdiction(body.to_jurisdiction).code
+    if target == "GLOBAL" or target == case.jurisdiction_code:
+        raise HTTPException(400, "Choose a different country to refer this case to.")
+    if not body.reason.strip():
+        raise HTTPException(400, "A referral reason is required for the custody record.")
+    if target not in (case.shared_with or []):
+        case.shared_with = [*(case.shared_with or []), target]
+        await write_custody(
+            db, case.id, current_user.id, "CASE_REFERRED_CROSS_BORDER", "case", case.id,
+            {"from": case.jurisdiction_code, "to": target, "reason": body.reason.strip()},
+        )
+        await db.commit()
+    return {"case_id": str(case.id), "jurisdiction_code": case.jurisdiction_code, "shared_with": case.shared_with}

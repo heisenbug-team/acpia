@@ -3,11 +3,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { API_BASE } from "@/lib/global";
 import { saveAuthSession } from "@/lib/auth";
+import { useConsole } from "./components/ConsoleProvider";
 
 const API = API_BASE;
 
 export default function LoginPage() {
   const router = useRouter();
+  const { jurisdictions, refreshOfficer, setCountryCode } = useConsole();
+  const [country, setCountry] = useState("AUTO");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -21,17 +24,31 @@ export default function LoginPage() {
       const res = await fetch(`${API}/api/v1/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, country }),
       });
-      if (!res.ok) throw new Error("Invalid username or password");
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Invalid username or password");
+      }
       const data = await res.json();
       saveAuthSession(data.token || data.access_token, {
         username: data.username,
         role: data.role,
+        jurisdiction_code: data.jurisdiction_code,
+        agency: data.agency,
+        is_global_desk: data.is_global_desk,
       });
+      refreshOfficer();
+      if (data.jurisdiction_code && data.jurisdiction_code !== "GLOBAL") {
+        setCountryCode(data.jurisdiction_code);
+      }
       router.push("/dashboard");
-    } catch {
-      setError("Authentication failed. Please verify your officer credentials.");
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message && err.message !== "Failed to fetch"
+          ? err.message
+          : "Authentication failed. Please verify your officer credentials.",
+      );
     } finally {
       setLoading(false);
     }
@@ -61,6 +78,31 @@ export default function LoginPage() {
         {/* Login Card */}
         <div className="card card-gold-accent" style={{ padding: "28px" }}>
           <form onSubmit={login}>
+            <div className="form-group" style={{ marginBottom: "16px" }}>
+              <label htmlFor="login-country" className="form-label">
+                Country / Jurisdiction <span className="required">*</span>
+              </label>
+              <select
+                id="login-country"
+                className="input"
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+              >
+                <option value="AUTO">Use my accredited country</option>
+                <option value="GLOBAL">International / Cross-border desk</option>
+                {jurisdictions
+                  .filter((j) => j.code !== "GLOBAL")
+                  .map((j) => (
+                    <option key={j.code} value={j.code}>
+                      {j.country_name} ({j.code})
+                    </option>
+                  ))}
+              </select>
+              <small style={{ color: "var(--gray-500)", fontSize: "0.75rem" }}>
+                Each officer works under one country&apos;s legal framework and sees only that country&apos;s cases.
+              </small>
+            </div>
+
             <div className="form-group" style={{ marginBottom: "16px" }}>
               <label htmlFor="login-username" className="form-label">
                 Officer Username <span className="required">*</span>
