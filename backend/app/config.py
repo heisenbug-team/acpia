@@ -3,6 +3,7 @@ VERITAS Global backend configuration.
 Services: Postgres (Neon), OpenRouter/Groq/Gemini (free AI), Cloudinary, this app.
 Render injects $PORT; it takes precedence over BACKEND_PORT.
 """
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 from functools import lru_cache
 from pathlib import Path
@@ -107,6 +108,13 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = "VERITAS Global <heisenbugteam@gmail.com>"
     SMTP_ENABLED: bool = False
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _strip_env_whitespace(cls, v):
+        # Strip accidental copy-paste newlines/spaces from dashboard env vars
+        # (prevents asyncpg errors like: database "neondb\n" does not exist).
+        return v.strip() if isinstance(v, str) else v
 
     class Config:
         env_file = (".env", _BACKEND_ENV)
