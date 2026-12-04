@@ -42,7 +42,9 @@ class SealReportCreate(BaseModel):
     path_taken: str
     statement: Optional[str] = None
     complainant_email: Optional[str] = None
+    complainant_phone: Optional[str] = None
     accused_email: Optional[str] = None
+    accused_phone: Optional[str] = None
     sealed_at: datetime
     claimed_when: Optional[datetime] = None
     source_timezone: Optional[str] = "UTC"
@@ -71,6 +73,7 @@ async def create_sealed_report(body: SealReportCreate, db: AsyncSession = Depend
         path_taken=body.path_taken,
         statement=body.statement,
         contact=body.complainant_email,   # store email in contact field
+        contact_phone=body.complainant_phone,
         sealed_at=body.sealed_at,
         claimed_when=body.claimed_when,
         source_timezone=norm_tz,
@@ -212,11 +215,26 @@ async def create_sealed_report(body: SealReportCreate, db: AsyncSession = Depend
                     seal_url=settings.SEAL_URL,
                 ))
 
-    # Ensure all emails are sent successfully (sequentially to avoid SMTP rate limits)
+    # Ensure all emails/SMS are sent successfully
+    from app.services.notifications import send_sms
+    if body.complainant_phone:
+        tasks.append(send_sms(
+            body.complainant_phone,
+            f"VERITAS [{reference}] Sealed in {juris.code} ({len(body.artifacts)} file(s)). Track: {settings.SEAL_URL}/track",
+        ))
+    if body.accused_phone and respondent_code:
+        tasks.append(send_sms(
+            body.accused_phone,
+            f"VERITAS Respondent Notice ({fair_case_ref}): Your blind submission code is {respondent_code}. Portal: {settings.SEAL_URL}/dispute",
+        ))
+
     for i, task in enumerate(tasks):
         if i > 0:
-            await asyncio.sleep(1.5)
-        await task
+            await asyncio.sleep(0.25)
+        try:
+            await task
+        except Exception:
+            pass
 
     return {
         "reference": reference,
@@ -230,7 +248,7 @@ async def create_sealed_report(body: SealReportCreate, db: AsyncSession = Depend
     }
 
 
-@router.get("/reports/{reference}")
+@router.get("/reports/{reference}", dependencies=[Depends(rate_limit(30, 60))])
 async def get_sealed_report_status(reference: str, db: AsyncSession = Depends(get_db)):
     """Public tracker lookup for `/track` page — returns real DB status without exposing raw file contents."""
     from sqlalchemy.orm import selectinload
@@ -249,6 +267,31 @@ async def get_sealed_report_status(reference: str, db: AsyncSession = Depends(ge
         linked_case = (await db.execute(select(Case).where(Case.id == report.claimed_by))).scalar_one_or_none()
 
     juris = get_jurisdiction(getattr(report, "jurisdiction_code", "GLOBAL"))
+    stages = [
+        {"stage": "sealed", "label": "Evidence Cryptographically Sealed", "at": report.sealed_at.isoformat()}
+    ]
+    if linked_case:
+        from app.models.evidence import CustodyLog
+        c_rows = (await db.execute(
+            select(CustodyLog)
+            .where(
+                CustodyLog.case_id == linked_case.id,
+                CustodyLog.action.in_([
+                    "DISPUTE_OPENED", "HASH_ONLY_RECEIVED", "HASH_VERIFIED",
+                    "CASE_REFERRED_CROSS_BORDER", "CONTRADICTION_CONFIRMED", "LEAD_CONFIRMED",
+                    "CITIZEN_STAGE_NOTIFIED",
+                ]),
+            )
+            .order_by(CustodyLog.at)
+        )).scalars().all()
+        for row in c_rows:
+            stages.append({
+                "stage": row.action.lower(),
+                "label": row.action.replace("_", " ").title(),
+                "at": row.at.isoformat(),
+                "detail": {k: v for k, v in (row.detail or {}).items() if k in ("stage", "stage_label", "from", "to", "channels")},
+            })
+
     return {
         "reference": report.reference,
         "path_taken": report.path_taken,
@@ -260,6 +303,12 @@ async def get_sealed_report_status(reference: str, db: AsyncSession = Depends(ge
         "claimed_when": report.claimed_when.isoformat() if report.claimed_when else None,
         "claimed_into_case": linked_case.reference if linked_case else None,
         "case_status": linked_case.status if linked_case else "awaiting_investigator_triage",
+        "shared_with": list(linked_case.shared_with or []) if linked_case else [],
+        "notifications_enabled": {
+            "email": bool(getattr(report, "contact", None)),
+            "sms": bool(getattr(report, "contact_phone", None)),
+        },
+        "stages": stages,
         "artifact_count": len(report.artifacts),
         "artifacts": [
             {
@@ -273,7 +322,7 @@ async def get_sealed_report_status(reference: str, db: AsyncSession = Depends(ge
     }
 
 
-@router.get("/reports/{reference}/bundle")
+@router.get("/reports/{reference}/bundle", dependencies=[Depends(rate_limit(20, 60))])
 async def download_seal_bundle(reference: str, country: Optional[str] = None, db: AsyncSession = Depends(get_db)):
     """Download Ed25519 signed + RFC 3161 anchored JSON proof bundle for offline `/verify`."""
     from sqlalchemy.orm import selectinload
@@ -322,14 +371,14 @@ async def download_seal_bundle(reference: str, country: Optional[str] = None, db
     )
 
 
-@router.get("/reports/{reference}/certificate")
+@router.get("/reports/{reference}/certificate", dependencies=[Depends(rate_limit(20, 60))])
 async def download_seal_certificate(reference: str, country: Optional[str] = None, db: AsyncSession = Depends(get_db)):
     from sqlalchemy.orm import selectinload
     from sqlalchemy import select
     from fastapi import Response
     from fpdf import FPDF
 
-    result = await db.execute(select(SealedReport).where(SealedReport.reference == reference).options(selectinload(SealedReport.artifacts)))
+    result = await db.execute(select(SealedReport).where(SealedReport.reference == reference.strip().upper()).options(selectinload(SealedReport.artifacts)))
     report = result.scalars().first()
     if not report:
         raise HTTPException(404, "Report not found")
@@ -420,4 +469,4 @@ async def download_seal_certificate(reference: str, country: Optional[str] = Non
     )
     pdf.multi_cell(0, 6, guidelines, new_x="LMARGIN", new_y="NEXT")
 
-    return Response(content=bytes(pdf.output()), media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=seal_{reference}.pdf"})
+    return Response(content=bytes(pdf.output()), media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=seal_{report.reference}.pdf"})

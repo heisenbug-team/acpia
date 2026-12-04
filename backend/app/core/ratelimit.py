@@ -19,8 +19,12 @@ class _FixedWindowLimiter:
 
     def check(self, key: str, max_requests: int, window_seconds: int) -> None:
         now = time.monotonic()
-        bucket = self._hits[key]
         cutoff = now - window_seconds
+        if len(self._hits) > 5000:
+            stale = [k for k, v in self._hits.items() if not v or v[-1] < cutoff]
+            for k in stale:
+                del self._hits[k]
+        bucket = self._hits[key]
         while bucket and bucket[0] < cutoff:
             bucket.pop(0)
         if len(bucket) >= max_requests:
@@ -35,7 +39,8 @@ def rate_limit(max_requests: int, window_seconds: int):
     """Dependency factory: `Depends(rate_limit(5, 60))` allows 5 req/min per client IP+route."""
 
     async def _check(request: Request) -> None:
-        client_ip = request.client.host if request.client else "unknown"
+        xff = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        client_ip = xff or (request.client.host if request.client else "unknown")
         key = f"{request.url.path}:{client_ip}"
         _limiter.check(key, max_requests, window_seconds)
 

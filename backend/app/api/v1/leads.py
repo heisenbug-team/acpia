@@ -17,6 +17,7 @@ from app.models.user import User
 from app.core.security import get_current_user
 from app.core.custody import write_custody
 from app.core.events import bus
+from app.core.tenancy import require_case_access
 
 router = APIRouter(tags=["Leads"])
 
@@ -43,6 +44,7 @@ async def list_leads(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    await require_case_access(db, current_user, case_id)
     q = select(Lead).where(Lead.case_id == case_id)
     if status:
         q = q.where(Lead.status == status)
@@ -72,6 +74,7 @@ async def confirm_lead(
     lead = result.scalar_one_or_none()
     if not lead:
         raise HTTPException(404, "Lead not found")
+    await require_case_access(db, current_user, lead.case_id)
 
     judged_at = datetime.now(timezone.utc)
     # Atomic, condition-on-write: two concurrent confirm/reject calls on the
@@ -96,6 +99,19 @@ async def confirm_lead(
         target_id=lead.id,
         detail={"summary": lead.summary, "confidence": float(lead.confidence)},
     )
+    from app.models.case import Case
+    from app.services.notifications import notify_case_citizens
+    case_obj = (await db.execute(select(Case).where(Case.id == lead.case_id))).scalar_one_or_none()
+    if case_obj:
+        await notify_case_citizens(
+            db, case_obj.id,
+            stage="finding_confirmed",
+            stage_label="Investigator Confirmed Lead",
+            detail=f"An investigator reviewed and confirmed an investigative lead in case {case_obj.reference}.",
+            jurisdiction_code=getattr(case_obj, "jurisdiction_code", "GLOBAL") or "GLOBAL",
+            case_reference=case_obj.reference,
+            actor_id=current_user.id,
+        )
     await db.commit()
 
     await bus.emit(str(lead.case_id), "lead.confirmed", {
@@ -118,6 +134,7 @@ async def reject_lead(
     lead = result.scalar_one_or_none()
     if not lead:
         raise HTTPException(404, "Lead not found")
+    await require_case_access(db, current_user, lead.case_id)
 
     judged_at = datetime.now(timezone.utc)
     claim = await db.execute(

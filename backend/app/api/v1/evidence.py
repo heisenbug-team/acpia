@@ -14,11 +14,11 @@ from sqlalchemy import select
 
 from app.database import get_db
 from app.models.evidence import Evidence, Acquisition
-from app.models.case import Case
 from app.models.conversation import Conversation
 from app.models.user import User
 from app.core.security import get_current_user
 from app.core.custody import write_custody
+from app.core.tenancy import require_case_access
 from app.core.timezone_utils import normalize_timezone
 from app.config import settings
 from app.services import storage
@@ -68,6 +68,7 @@ async def register_acquisition(
     current_user: User = Depends(get_current_user),
 ):
     import json
+    await require_case_access(db, current_user, case_id)
     acq = Acquisition(
         case_id=case_id,
         method=method,
@@ -102,11 +103,8 @@ async def upload_evidence(
     apart. Leave blank for GUARD evidence, which has no "side"."""
     if submitter_role and submitter_role not in ("complainant", "respondent"):
         raise HTTPException(422, "submitter_role must be 'complainant' or 'respondent'.")
-    # Check case exists
-    case_result = await db.execute(select(Case).where(Case.id == case_id))
-    case_obj = case_result.scalar_one_or_none()
-    if not case_obj:
-        raise HTTPException(404, "Case not found")
+    # Check case exists & enforce jurisdiction tenancy
+    case_obj = await require_case_access(db, current_user, case_id)
     case_module = getattr(case_obj, "module", None) or case_obj.case_type or "guard"
     norm_tz = normalize_timezone(source_timezone)
     parsed_claimed_at = None
@@ -127,19 +125,18 @@ async def upload_evidence(
     existing = (await db.execute(
         select(Evidence).where(Evidence.case_id == case_id, Evidence.sha256 == actual_sha256)
     )).scalar_one_or_none()
-    
+    if existing and existing.storage_path:
+        raise HTTPException(409, "This exact file (same SHA-256) is already in this case.")
+
     # Strip any directory components from the client-supplied filename, then
     # upload to Cloudinary (Render's free tier has no persistent disk).
-    safe_filename = Path(file.filename or "unknown").name
+    safe_filename = Path(file.filename or "unknown").name or "unknown"
     mime_type = file.content_type or "application/octet-stream"
     uploaded = await storage.upload_bytes(content, safe_filename, mime_type, folder=f"cases/{case_id}")
     storage_path = uploaded["url"]
 
     if existing:
-        if existing.storage_path:
-            raise HTTPException(409, "This exact file (same SHA-256) is already in this case.")
-        else:
-            # Hash-only submission (e.g. from Dispute/Pair) is now physically uploaded
+        # Hash-only submission (e.g. from Dispute/Pair) is now physically uploaded
             existing.storage_path = storage_path
             existing.size_bytes = len(content)
             existing.mime_type = file.content_type or "application/octet-stream"
@@ -230,6 +227,8 @@ async def import_zip(
     import io
     import zipfile
 
+    await require_case_access(db, current_user, case_id)
+
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
     content = await file.read(max_bytes + 1)
     if len(content) > max_bytes:
@@ -252,26 +251,32 @@ async def import_zip(
                 raise HTTPException(413, "Archive has too many entries.")
             cumulative_unzipped = 0
             for info in infos:
-                # Guard against zip bombs (both per-entry and cumulative)
-                if info.file_size > max_bytes:
-                    continue
-                cumulative_unzipped += info.file_size
-                if cumulative_unzipped > max_bytes:
-                    raise HTTPException(413, "Archive decompressed size exceeds maximum upload limit.")
+                # Stream-read while enforcing actual decompressed byte cap (prevents spoofed header zip bombs)
+                chunks: list[bytes] = []
+                with zf.open(info) as entry_fp:
+                    while True:
+                        chunk = entry_fp.read(65536)
+                        if not chunk:
+                            break
+                        cumulative_unzipped += len(chunk)
+                        if cumulative_unzipped > max_bytes:
+                            raise HTTPException(413, "Archive decompressed size exceeds maximum upload limit.")
+                        chunks.append(chunk)
+                file_bytes = b"".join(chunks)
                 name = info.filename
-                file_bytes = zf.read(info)
+                safe_entry_name = Path(name).name or "artifact"
                 sha = hashlib.sha256(file_bytes).hexdigest()
                 import mimetypes
-                mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+                mime = mimetypes.guess_type(safe_entry_name)[0] or "application/octet-stream"
 
                 uploaded = await storage.upload_bytes(
-                    file_bytes, Path(name).name, mime, folder=f"cases/{case_id}"
+                    file_bytes, safe_entry_name, mime, folder=f"cases/{case_id}"
                 )
 
                 ev = Evidence(
                     case_id=case_id,
                     acquisition_id=acq.id,
-                    filename=Path(name).name,
+                    filename=safe_entry_name,
                     source_path=name,
                     mime_type=mime,
                     size_bytes=len(file_bytes),
@@ -315,6 +320,7 @@ async def list_evidence(
         # Auditors verify ledger integrity, not evidence content (VERITAS §4.6:
         # "Metadata only"). Use GET /cases/{case_id}/audit for the chain view.
         raise HTTPException(403, "Evidence content is not accessible to the auditor role.")
+    await require_case_access(db, current_user, case_id)
     result = await db.execute(
         select(Evidence).where(Evidence.case_id == case_id)
         .order_by(Evidence.created_at)
@@ -358,6 +364,7 @@ async def reveal_evidence(
     ev = result.scalar_one_or_none()
     if not ev:
         raise HTTPException(404, "Evidence not found")
+    await require_case_access(db, current_user, ev.case_id)
 
     ev.revealed_count += 1
     await write_custody(

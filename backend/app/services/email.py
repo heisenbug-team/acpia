@@ -4,6 +4,7 @@ Dual-provider free email:
 1. Resend Free Tier HTTPS API (3,000/mo, avoids PaaS SMTP port blocks) when RESEND_API_KEY is set
 2. Gmail SMTP with App Password fallback (aiosmtplib + TLS port 587)
 """
+import html
 import logging
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -79,9 +80,11 @@ async def send_complaint_receipt(
     Contains the reference code and a summary of what was submitted.
     """
     subject = f"[VERITAS] Your Complaint Reference: {reference}"
+    safe_ref = html.escape(reference, quote=True)
+    safe_seal_url = html.escape(seal_url, quote=True)
 
     statement_section = (
-        f"<p><strong>Your Statement:</strong><br>{statement}</p>"
+        f"<p><strong>Your Statement:</strong><br>{html.escape(statement, quote=True)}</p>"
         if statement else ""
     )
 
@@ -119,7 +122,7 @@ async def send_complaint_receipt(
 
       <div class="ref-box">
         <div style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: #666; margin-bottom: 6px;">Your Official Reference Code</div>
-        <div class="ref-code">{reference}</div>
+        <div class="ref-code">{safe_ref}</div>
         <p style="font-size: 0.8rem; color: #555; margin: 8px 0 0;">Present this code to the investigating authority or use it to track your report.</p>
       </div>
 
@@ -127,7 +130,7 @@ async def send_complaint_receipt(
       <div>
         <div class="detail-row">
           <span class="detail-label">Reference Code</span>
-          <span class="detail-value">{reference}</span>
+          <span class="detail-value">{safe_ref}</span>
         </div>
         <div class="detail-row">
           <span class="detail-label">Evidence Files Sealed</span>
@@ -142,7 +145,7 @@ async def send_complaint_receipt(
       </div>
 
       <p style="font-size: 0.875rem; color: #555;">
-        To track your report status, visit: <a href="{seal_url}/track" style="color: #1a3a6b;">{seal_url}/track</a>
+        To track your report status, visit: <a href="{safe_seal_url}/track" style="color: #1a3a6b;">{safe_seal_url}/track</a>
       </p>
     </div>
     <div class="footer">
@@ -183,6 +186,10 @@ async def send_respondent_invite(
     """
     subject = f"[VERITAS] A Complaint Involves You — Your Case Code: {respondent_code}"
     dispute_url = f"{seal_url}/dispute"
+    safe_rc = html.escape(respondent_code, quote=True)
+    safe_scope = html.escape(scope_summary, quote=True)
+    safe_case_ref = html.escape(case_reference, quote=True)
+    safe_dispute_url = html.escape(dispute_url, quote=True)
 
     html_body = f"""
 <!DOCTYPE html>
@@ -218,17 +225,17 @@ async def send_respondent_invite(
 
       <div class="code-box">
         <div style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: #666; margin-bottom: 6px;">Your Personal Respondent Code</div>
-        <div class="code-value">{respondent_code}</div>
+        <div class="code-value">{safe_rc}</div>
         <p style="font-size: 0.8rem; color: #555; margin: 8px 0 0;">Use this code to access your portal. Do not share this code.</p>
       </div>
 
       <div class="scope-box">
         <strong>Case Scope:</strong><br>
-        {scope_summary}
+        {safe_scope}
       </div>
 
       <p style="text-align: center; margin: 24px 0;">
-        <a href="{dispute_url}" class="btn">Submit Your Evidence → {dispute_url}</a>
+        <a href="{safe_dispute_url}" class="btn">Submit Your Evidence → {safe_dispute_url}</a>
       </p>
 
       <div class="rights-box">
@@ -241,7 +248,7 @@ async def send_respondent_invite(
         </ul>
       </div>
 
-      <p style="font-size: 0.8rem; color: #666;">Case Reference: <strong>{case_reference}</strong></p>
+      <p style="font-size: 0.8rem; color: #666;">Case Reference: <strong>{safe_case_ref}</strong></p>
     </div>
     <div class="footer">
       VERITAS Global — Evidence you can trust. Investigation you can defend.<br>
@@ -288,6 +295,10 @@ async def send_complainant_case_opened(
     """
     subject = f"[VERITAS] Case Opened — Your Complainant Code: {complainant_code}"
     dispute_url = f"{seal_url}/dispute"
+    safe_cc = html.escape(complainant_code, quote=True)
+    safe_case_ref = html.escape(case_reference, quote=True)
+    safe_scope = html.escape(scope_summary, quote=True)
+    safe_dispute_url = html.escape(dispute_url, quote=True)
 
     html_body = f"""
 <!DOCTYPE html>
@@ -319,12 +330,12 @@ async def send_complainant_case_opened(
 
       <div class="code-box">
         <div style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: #666; margin-bottom: 6px;">Your Complainant Portal Code</div>
-        <div class="code-value">{complainant_code}</div>
+        <div class="code-value">{safe_cc}</div>
       </div>
 
-      <p><strong>Case Reference:</strong> {case_reference}</p>
-      <p><strong>Case Scope:</strong> {scope_summary}</p>
-      <p>Visit <a href="{dispute_url}">{dispute_url}</a> and enter your code to submit additional evidence.</p>
+      <p><strong>Case Reference:</strong> {safe_case_ref}</p>
+      <p><strong>Case Scope:</strong> {safe_scope}</p>
+      <p>Visit <a href="{safe_dispute_url}">{safe_dispute_url}</a> and enter your code to submit additional evidence.</p>
     </div>
     <div class="footer">
       VERITAS Global — Evidence you can trust. Investigation you can defend.<br>
@@ -346,4 +357,75 @@ Use it at: {dispute_url}
 
 This is an automated message. Do not reply.
 """
+    return await _send(email, subject, html_body, text_body)
+
+
+async def send_case_stage_update(
+    email: str,
+    reference: str,
+    stage: str,
+    stage_label: str,
+    detail: str,
+    jurisdiction_code: str,
+    seal_url: str,
+    case_reference: Optional[str] = None,
+) -> bool:
+    """
+    Stage-update email sent to a citizen whenever their sealed report / case
+    advances through investigation milestones (accepted, counterparty sealed,
+    finding confirmed, or cross-border referral).
+    """
+    subject = f"[VERITAS] Status Update ({reference}): {stage_label}"
+    track_url = f"{seal_url}/track"
+    safe_ref = html.escape(reference, quote=True)
+    safe_stage = html.escape(stage, quote=True)
+    safe_label = html.escape(stage_label, quote=True)
+    safe_detail = html.escape(detail, quote=True)
+    safe_jur = html.escape(jurisdiction_code, quote=True)
+    safe_track = html.escape(track_url, quote=True)
+    case_line = f"<p><strong>Case Reference:</strong> {html.escape(case_reference, quote=True)}</p>" if case_reference else ""
+
+    html_body = f"""
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    body {{ font-family: 'Segoe UI', Arial, sans-serif; background: #f5f6fa; margin: 0; padding: 0; }}
+    .email-wrapper {{ max-width: 600px; margin: 32px auto; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 12px rgba(0,0,0,0.1); }}
+    .header {{ background: #1a3a6b; padding: 24px 32px; color: #fff; }}
+    .header h1 {{ margin: 0; font-size: 1.25rem; }}
+    .body {{ padding: 26px 32px; color: #222; line-height: 1.6; }}
+    .stage-pill {{ display: inline-block; background: #e0f2fe; color: #0369a1; font-weight: 700; padding: 6px 12px; border-radius: 4px; font-size: 0.85rem; margin-bottom: 14px; }}
+    .footer {{ background: #f5f6fa; padding: 14px 32px; font-size: 0.75rem; color: #888; border-top: 1px solid #e8eaf0; }}
+  </style>
+</head>
+<body>
+  <div class="email-wrapper">
+    <div class="header">
+      <h1>VERITAS Global — Case Stage Update</h1>
+    </div>
+    <div class="body">
+      <div class="stage-pill">{safe_label} ({safe_jur})</div>
+      <p><strong>Seal Reference:</strong> <code>{safe_ref}</code></p>
+      {case_line}
+      <p>{safe_detail}</p>
+      <p style="font-size: 0.875rem; color: #555;">
+        Track live status anytime at: <a href="{safe_track}">{safe_track}</a>
+      </p>
+    </div>
+    <div class="footer">
+      VERITAS Global — Automated stage notification ({safe_stage}). Do not reply.
+    </div>
+  </div>
+</body>
+</html>
+"""
+    text_body = (
+        f"VERITAS Global — Case Stage Update\n"
+        f"Stage: {stage_label} ({jurisdiction_code})\n"
+        f"Seal Reference: {reference}\n"
+        + (f"Case Reference: {case_reference}\n" if case_reference else "")
+        + f"\n{detail}\n\nTrack status: {track_url}\n"
+    )
     return await _send(email, subject, html_body, text_body)

@@ -17,7 +17,7 @@ from app.models.user import User
 from app.core.custody import write_custody
 from app.core.jurisdictions import get_jurisdiction
 from app.core.security import get_current_user, require_role
-from app.core.tenancy import case_scope_clause, is_global, norm
+from app.core.tenancy import case_scope_clause, is_global, norm, require_case_access
 
 router = APIRouter(prefix="/cases", tags=["Cases"])
 
@@ -142,10 +142,7 @@ async def get_case(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    result = await db.execute(select(Case).where(Case.id == case_id))
-    case = result.scalar_one_or_none()
-    if not case:
-        raise HTTPException(404, "Case not found")
+    case = await require_case_access(db, current_user, case_id)
 
     ev_count = (await db.execute(
         select(func.count(Evidence.id)).where(Evidence.case_id == case.id)
@@ -180,9 +177,7 @@ async def refer_case(
 ):
     """Cross-border referral (mutual legal assistance): grants another country's
     officers access to this case. Supervisor-only and written to the custody ledger."""
-    case = (await db.execute(select(Case).where(Case.id == case_id))).scalar_one_or_none()
-    if not case:
-        raise HTTPException(404, "Case not found")
+    case = await require_case_access(db, current_user, case_id)
     target = get_jurisdiction(body.to_jurisdiction).code
     if target == "GLOBAL" or target == case.jurisdiction_code:
         raise HTTPException(400, "Choose a different country to refer this case to.")
@@ -193,6 +188,16 @@ async def refer_case(
         await write_custody(
             db, case.id, current_user.id, "CASE_REFERRED_CROSS_BORDER", "case", case.id,
             {"from": case.jurisdiction_code, "to": target, "reason": body.reason.strip()},
+        )
+        from app.services.notifications import notify_case_citizens
+        await notify_case_citizens(
+            db, case.id,
+            stage="referred_cross_border",
+            stage_label=f"Case Referred Cross-Border ({case.jurisdiction_code} → {target})",
+            detail=f"Your case {case.reference} was formally referred for cross-border cooperation with {target}.",
+            jurisdiction_code=target,
+            case_reference=case.reference,
+            actor_id=current_user.id,
         )
         await db.commit()
     return {"case_id": str(case.id), "jurisdiction_code": case.jurisdiction_code, "shared_with": case.shared_with}

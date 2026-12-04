@@ -20,7 +20,7 @@ from app.config import settings
 
 
 def _canonical_json_bytes(payload: dict) -> bytes:
-    return json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
 
 
 @lru_cache(maxsize=1)

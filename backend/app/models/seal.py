@@ -16,6 +16,7 @@ class SealedReport(Base):
     # guardian | self | illegal_material
     statement: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     contact: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    contact_phone: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     sealed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     claimed_when: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     source_timezone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, default="UTC")

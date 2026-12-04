@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.config import settings
 from app.core.security import get_current_user, require_role
+from app.core.tenancy import require_case_access
 from app.core.ratelimit import rate_limit
 from app.core.custody import write_custody, verify_chain
 from app.core.events import bus
@@ -67,6 +68,7 @@ async def list_contradictions(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    await require_case_access(db, current_user, case_id)
     result = await db.execute(
         select(Contradiction).where(Contradiction.case_id == case_id).order_by(Contradiction.created_at)
     )
@@ -90,6 +92,7 @@ async def confirm_contradiction(
     c = (await db.execute(select(Contradiction).where(Contradiction.id == contradiction_id))).scalar_one_or_none()
     if not c:
         raise HTTPException(404, "Contradiction not found")
+    await require_case_access(db, current_user, c.case_id)
     if c.status != "proposed":
         raise HTTPException(409, "Already judged.")
     c.status = "confirmed_material"
@@ -97,6 +100,18 @@ async def confirm_contradiction(
     c.judged_at = datetime.now(timezone.utc)
     await write_custody(db, c.case_id, current_user.id, "CONTRADICTION_CONFIRMED",
                         "contradiction", c.id, {"summary": c.summary})
+    from app.services.notifications import notify_case_citizens
+    case_obj = (await db.execute(select(Case).where(Case.id == c.case_id))).scalar_one_or_none()
+    if case_obj:
+        await notify_case_citizens(
+            db, case_obj.id,
+            stage="finding_confirmed",
+            stage_label="Material Contradiction Confirmed",
+            detail=f"An investigator reviewed and confirmed a material discrepancy in case {case_obj.reference}.",
+            jurisdiction_code=getattr(case_obj, "jurisdiction_code", "GLOBAL") or "GLOBAL",
+            case_reference=case_obj.reference,
+            actor_id=current_user.id,
+        )
     await db.commit()
     await bus.emit(str(c.case_id), "contradiction.confirmed", {"id": str(c.id)})
     return {"status": "confirmed_material", "judged_by": current_user.username}
@@ -111,6 +126,7 @@ async def dismiss_contradiction(
     c = (await db.execute(select(Contradiction).where(Contradiction.id == contradiction_id))).scalar_one_or_none()
     if not c:
         raise HTTPException(404, "Contradiction not found")
+    await require_case_access(db, current_user, c.case_id)
     if c.status != "proposed":
         raise HTTPException(409, "Already judged.")
     c.status = "dismissed"
@@ -146,6 +162,7 @@ class SealedArtifactIn(BaseModel):
 class DisputeSubmit(BaseModel):
     statement: Optional[str] = None
     contact: Optional[str] = None
+    contact_phone: Optional[str] = None
     sealed_at: datetime
     claimed_when: Optional[datetime] = None
     source_timezone: Optional[str] = "UTC"
@@ -240,6 +257,7 @@ async def list_dispute_codes(
 ):
     """Investigator-only view of both codes and whether each has been used —
     never exposes which artifacts were submitted, just the submission state."""
+    await require_case_access(db, current_user, case_id)
     rows = (await db.execute(select(DisputeCode).where(DisputeCode.case_id == case_id))).scalars().all()
     return [{
         "role": dc.role, "code": dc.code, "scope_summary": dc.scope_summary,
@@ -287,6 +305,7 @@ async def submit_dispute_evidence(code: str, body: DisputeSubmit, db: AsyncSessi
         path_taken=dc.role,
         statement=body.statement,
         contact=body.contact,
+        contact_phone=body.contact_phone,
         sealed_at=body.sealed_at,
         claimed_when=body.claimed_when,
         source_timezone=norm_tz,
@@ -335,6 +354,17 @@ async def submit_dispute_evidence(code: str, body: DisputeSubmit, db: AsyncSessi
     await bus.emit(str(dc.case_id), role_event, {"role": dc.role, "reference": report.reference})
     if both_locked:
         await bus.emit(str(dc.case_id), "dispute.commitment_locked", {"case_id": str(dc.case_id)})
+        from app.services.notifications import notify_case_citizens
+        if case:
+            await notify_case_citizens(
+                db, case.id,
+                stage="under_review",
+                stage_label="Both Parties Sealed — Under Review",
+                detail=f"Both parties have independently sealed their evidence for case {case.reference}. Cross-analysis has started.",
+                jurisdiction_code=juris_code,
+                case_reference=case.reference,
+            )
+            await db.commit()
         from app.pipeline import run_pipeline
         asyncio.create_task(run_pipeline(str(dc.case_id)))
 
@@ -353,6 +383,7 @@ async def audit_case(
 ):
     """Read-only. Verifies the ledger and surfaces the confirm/reject ratio
     per investigator — without ever exposing evidence content."""
+    await require_case_access(db, current_user, case_id)
     chain = await verify_chain(db, case_id)
 
     leads = (await db.execute(select(Lead).where(Lead.case_id == case_id))).scalars().all()
@@ -410,6 +441,7 @@ async def request_cosign(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("investigator", "supervisor", "admin")),
 ):
+    await require_case_access(db, current_user, case_id)
     if body.action not in ("delete_case", "override_integrity_failure"):
         raise HTTPException(422, "Unknown action.")
     if body.action == "override_integrity_failure":
@@ -435,6 +467,7 @@ async def list_cosign_requests(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    await require_case_access(db, current_user, case_id)
     rows = (await db.execute(
         select(CoSignRequest).where(CoSignRequest.case_id == case_id).order_by(CoSignRequest.requested_at.desc())
     )).scalars().all()
@@ -454,6 +487,7 @@ async def approve_cosign(
     req = (await db.execute(select(CoSignRequest).where(CoSignRequest.id == request_id))).scalar_one_or_none()
     if not req:
         raise HTTPException(404, "Request not found")
+    await require_case_access(db, current_user, req.case_id)
     if req.status != "pending":
         raise HTTPException(409, "Already resolved.")
     if req.requested_by == current_user.id:
@@ -505,6 +539,7 @@ async def reject_cosign(
     req = (await db.execute(select(CoSignRequest).where(CoSignRequest.id == request_id))).scalar_one_or_none()
     if not req:
         raise HTTPException(404, "Request not found")
+    await require_case_access(db, current_user, req.case_id)
     if req.status != "pending":
         raise HTTPException(409, "Already resolved.")
     req.status = "rejected"
@@ -525,6 +560,7 @@ async def create_pairing(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    await require_case_access(db, current_user, case_id)
     token = secrets.token_urlsafe(24)
     pt = PairingToken(
         case_id=case_id, token=token, created_by=current_user.id,

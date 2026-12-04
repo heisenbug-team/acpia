@@ -4,6 +4,7 @@ import { sealFile, formatHash, formatSize, type SealResult } from "@/lib/seal";
 import GovLayout from "../components/GovLayout";
 import { useGlobal } from "../components/GlobalProvider";
 import { API_BASE } from "@/lib/global";
+import { EvidenceGapChecklist } from "../components/EvidenceGapChecklist";
 
 type Step = "code" | "seal" | "statement" | "done";
 
@@ -19,6 +20,7 @@ function DisputeContent() {
   const [results, setResults] = useState<SealResult[]>([]);
   const [statement, setStatement] = useState("");
   const [contact, setContact] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
   const [claimedWhen, setClaimedWhen] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [reference, setReference] = useState<string | null>(null);
@@ -71,6 +73,7 @@ function DisputeContent() {
         body: JSON.stringify({
           statement: statement || null,
           contact: contact || null,
+          contact_phone: contactPhone || null,
           sealed_at: new Date().toISOString(),
           claimed_when: claimedWhen ? new Date(claimedWhen).toISOString() : null,
           source_timezone: sourceTimezone,
@@ -202,9 +205,11 @@ function DisputeContent() {
                   {sealing ? t("sealHeadingBusy") : t("disputeDropPrompt")}
                 </div>
                 <div style={{ fontSize: "0.75rem", color: "var(--gray-600)", marginTop: "4px" }}>
-                  WhatsApp <code>.txt</code> · Telegram <code>result.json</code> · Discord <code>.json</code> · Email <code>.eml</code> · CSV · PNG/JPG
+                  WhatsApp <code>.txt</code> · Telegram <code>result.json</code> · Discord <code>.json</code> · Email <code>.eml</code> · CSV · Voice/Audio · PDF/DOCX · PNG/JPG
                 </div>
               </div>
+
+              <EvidenceGapChecklist results={results} moduleName="fair" statement={statement} />
 
               {error && <div className="alert alert-danger">{error}</div>}
 
@@ -306,14 +311,27 @@ function DisputeContent() {
                 </div>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">{t("certEmailLabel")}</label>
-                <input
-                  className="input"
-                  value={contact}
-                  onChange={(e) => setContact(e.target.value)}
-                  placeholder="+65 9123 4567 / email@example.com"
-                />
+              <div className="grid-2col">
+                <div className="form-group">
+                  <label className="form-label">{t("certEmailLabel")}</label>
+                  <input
+                    type="email"
+                    className="input"
+                    value={contact}
+                    onChange={(e) => setContact(e.target.value)}
+                    placeholder="email@example.com"
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Mobile for SMS Stage Updates (Optional)</label>
+                  <input
+                    type="tel"
+                    className="input"
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                    placeholder="+44 7700 900077"
+                  />
+                </div>
               </div>
 
               {error && <div className="alert alert-danger">{error}</div>}

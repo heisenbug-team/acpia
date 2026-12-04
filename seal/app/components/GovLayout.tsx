@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useGlobal } from "./GlobalProvider";
 import { SUPPORTED_LANGUAGES, type LangCode } from "@/lib/global";
+import { PwaManager } from "./PwaManager";
 
 function UtilityBar() {
   const { jurisdiction, jurisdictions, countryCode, setCountryCode, lang, setLang, backendStatus, t } = useGlobal();
@@ -157,6 +158,7 @@ function PrimaryNav() {
     { href: "/guide?path=guardian", label: t("reportSealNav") },
     { href: "/track", label: t("trackReport") },
     { href: "/verify", label: t("verifyOffline") },
+    { href: "/radar", label: "Scam Radar" },
     { href: "/support", label: t("supportHelplines") },
     { href: "/dispute", label: t("respondentPortal") },
   ];
@@ -287,6 +289,7 @@ function MainFooter() {
 export default function GovLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
+      <PwaManager />
       <UtilityBar />
       <MainHeader />
       <PrimaryNav />

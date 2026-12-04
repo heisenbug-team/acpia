@@ -104,6 +104,13 @@ export default function HomePage() {
               >
                 🔍 {t("verifyOffline")}
               </button>
+              <button
+                className="btn btn-hero-secondary"
+                onClick={() => router.push("/radar")}
+                id="btn-scam-radar"
+              >
+                📡 Scam Radar
+              </button>
             </div>
             <p style={{ fontSize: "0.8125rem", color: "var(--gray-500)", marginTop: "10px" }}>
               {t("zeroStorageNote")}

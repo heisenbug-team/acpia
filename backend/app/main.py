@@ -97,7 +97,7 @@ async def root():
 
 
 # ── Register all routers ──────────────────────────────────────────────────────
-from app.api.v1 import auth, seal, inbound, cases, evidence, leads, stream, reports, veritas, global_api, system
+from app.api.v1 import auth, seal, inbound, cases, evidence, leads, stream, reports, veritas, global_api, system, radar
 
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(seal.router, prefix="/api/v1")
@@ -110,5 +110,6 @@ app.include_router(reports.router, prefix="/api/v1")
 app.include_router(veritas.router, prefix="/api/v1")
 app.include_router(global_api.router, prefix="/api/v1")
 app.include_router(system.router, prefix="/api/v1")
+app.include_router(radar.router, prefix="/api/v1")
 
 log.info("✅ All routers registered")

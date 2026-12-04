@@ -1,6 +1,7 @@
 "use client";
 import { Shell } from "../../components/Shell";
 import { EscalationTimeline } from "../../components/EscalationTimeline";
+import { CrossBorderTimeline, type CrossBorderTimelineData } from "../../components/CrossBorderTimeline";
 import { KnowledgeGraph } from "../../components/KnowledgeGraph";
 import { ContradictionBoard } from "../../components/ContradictionBoard";
 import { EvidenceTile, type Evidence } from "../../components/EvidenceTile";
@@ -98,6 +99,7 @@ export default function CaseWorkspace({ params }: { params: { id: string } }) {
   const [custodyEntries, setCustodyEntries] = useState<CustodyEntry[]>([]);
   const [custodyLoading, setCustodyLoading] = useState(false);
   const [custodyError, setCustodyError] = useState<string | null>(null);
+  const [crossBorderTimeline, setCrossBorderTimeline] = useState<CrossBorderTimelineData | null>(null);
 
   const [activeConvo, setActiveConvo] = useState<ActiveTimelinePayload>(null);
   const [pipelineRunning, setPipelineRunning] = useState(false);
@@ -135,7 +137,7 @@ export default function CaseWorkspace({ params }: { params: { id: string } }) {
   const fetchCaseData = useCallback(async () => {
     const headers = getAuthHeaders();
 
-    const [cRes, evRes, conRes, grRes, ldRes, imRes, ctRes, csRes] = await Promise.all([
+    const [cRes, evRes, conRes, grRes, ldRes, imRes, ctRes, csRes, tlRes] = await Promise.all([
       fetch(`${API}/api/v1/cases/${params.id}`, { headers }),
       fetch(`${API}/api/v1/cases/${params.id}/evidence`, { headers }),
       fetch(`${API}/api/v1/cases/${params.id}/conversations`, { headers }),
@@ -144,6 +146,7 @@ export default function CaseWorkspace({ params }: { params: { id: string } }) {
       fetch(`${API}/api/v1/cases/${params.id}/impact`, { headers }),
       fetch(`${API}/api/v1/cases/${params.id}/contradictions`, { headers }),
       fetch(`${API}/api/v1/cases/${params.id}/cosign-requests`, { headers }),
+      fetch(`${API}/api/v1/cases/${params.id}/timeline`, { headers }),
     ]);
 
     let type = "guard";
@@ -163,6 +166,7 @@ export default function CaseWorkspace({ params }: { params: { id: string } }) {
     if (imRes.ok) setImpact(await imRes.json());
     if (ctRes.ok) setContradictions(await ctRes.json());
     if (csRes.ok) setCosignRequests(await csRes.json());
+    if (tlRes.ok) setCrossBorderTimeline(await tlRes.json());
 
     if (type === "fair") {
       const dcRes = await fetch(`${API}/api/v1/cases/${params.id}/dispute-codes`, { headers });
@@ -291,11 +295,14 @@ export default function CaseWorkspace({ params }: { params: { id: string } }) {
                 setActiveConvo(data.payload);
               }
               break;
+            case "contradiction.found":
+              setLiveToast(`⚡ Contradiction detected live: ${data.payload?.kind || "discrepancy"}`);
+              fetchCaseData();
+              break;
             case "lead.created":
             case "lead.confirmed":
             case "lead.rejected":
             case "evidence.revealed":
-            case "contradiction.found":
             case "contradiction.confirmed":
             case "contradiction.dismissed":
             case "dispute.submitted":
@@ -321,7 +328,7 @@ export default function CaseWorkspace({ params }: { params: { id: string } }) {
         }
         wsRef.current = null;
         if (unmounted) return;
-        if (ev.code === 4401) {
+        if (ev.code === 4401 || ev.code === 4403) {
           setWsState("offline");
           return;
         }
@@ -879,9 +886,10 @@ export default function CaseWorkspace({ params }: { params: { id: string } }) {
               </div>
             )}
 
-            {/* TAB: Behavioral Trajectory */}
+            {/* TAB: Behavioral Trajectory + Cross-Border Local-Time Timeline */}
             {activeTab === "timeline" && (
               <div>
+                <CrossBorderTimeline timeline={crossBorderTimeline} />
                 {conversations.length > 0 && (
                   <div style={{ display: "flex", gap: "8px", marginBottom: "16px", flexWrap: "wrap" }}>
                     {conversations.map((c) => (
@@ -898,8 +906,8 @@ export default function CaseWorkspace({ params }: { params: { id: string } }) {
                 {activeConvo ? (
                   <EscalationTimeline conversation={activeConvo} />
                 ) : (
-                  <div className="card" style={{ textAlign: "center", padding: "40px 20px", color: "var(--gray-500)" }}>
-                    Select a conversation thread above or run analysis pipeline to chart escalation trajectory.
+                  <div className="card" style={{ textAlign: "center", padding: "28px 20px", color: "var(--gray-500)" }}>
+                    Select a conversation thread above (if available) to chart per-message behavioural escalation trajectory.
                   </div>
                 )}
               </div>
@@ -1022,6 +1030,91 @@ export default function CaseWorkspace({ params }: { params: { id: string } }) {
                                     </div>
                                   )}
                                 </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {e.forensics?.deepfake_signal && (
+                          <div style={{ marginBottom: "10px", background: "var(--white)", border: "var(--border)", borderRadius: "var(--radius-sm)", padding: "10px 14px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px", flexWrap: "wrap", gap: "6px" }}>
+                              <span style={{ fontSize: "0.6875rem", fontWeight: 700, textTransform: "uppercase", color: "var(--primary)" }}>
+                                🧠 Deepfake &amp; AI-Image Indicator (Signal — Not a Verdict)
+                              </span>
+                              <span className={`badge ${e.forensics.deepfake_signal.signal_level === "elevated" ? "badge-danger" : e.forensics.deepfake_signal.signal_level === "none" ? "badge-success" : "badge-warning"}`}>
+                                Signal Level: {(e.forensics.deepfake_signal.signal_level || "none").toUpperCase()}
+                              </span>
+                            </div>
+                            {(e.forensics.deepfake_signal.signals_observed || []).length > 0 ? (
+                              <ul style={{ margin: "0 0 6px", paddingLeft: "18px", fontSize: "0.75rem", color: "var(--gray-800)" }}>
+                                {e.forensics.deepfake_signal.signals_observed?.map((s, idx) => (
+                                  <li key={idx}>{s}</li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <div style={{ fontSize: "0.75rem", color: "var(--gray-600)", marginBottom: "6px" }}>
+                                No generative AI metadata or strong spectral grid anomalies detected.
+                              </div>
+                            )}
+                            {e.forensics.deepfake_signal.caveat && (
+                              <div style={{ fontSize: "0.7rem", fontStyle: "italic", color: "var(--gray-600)" }}>
+                                <strong>Caveat:</strong> {e.forensics.deepfake_signal.caveat}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {e.forensics?.document && (
+                          <div style={{ marginBottom: "10px", background: "var(--white)", border: "var(--border)", borderRadius: "var(--radius-sm)", padding: "10px 14px" }}>
+                            <div style={{ fontSize: "0.6875rem", fontWeight: 700, textTransform: "uppercase", color: "var(--primary)", marginBottom: "6px" }}>
+                              📄 Document Forensics ({(e.forensics.document.format || "doc").toUpperCase()} — Metadata · Edit History · Fonts)
+                            </div>
+                            {e.forensics.document.metadata && Object.keys(e.forensics.document.metadata).length > 0 && (
+                              <div style={{ fontSize: "0.72rem", color: "var(--gray-700)", marginBottom: "6px" }}>
+                                <strong>Metadata:</strong>{" "}
+                                {Object.entries(e.forensics.document.metadata).slice(0, 6).map(([k, v]) => `${k}=${v}`).join(" · ")}
+                              </div>
+                            )}
+                            {e.forensics.document.edit_history && (
+                              <div className="mono" style={{ fontSize: "0.7rem", color: "var(--gray-700)", marginBottom: "6px" }}>
+                                Edit History: {JSON.stringify(e.forensics.document.edit_history)}
+                              </div>
+                            )}
+                            {(e.forensics.document.fonts?.anomalies || []).length > 0 ? (
+                              <div style={{ fontSize: "0.74rem", color: "var(--danger)", fontWeight: 600 }}>
+                                ⚠ Font Anomalies: {e.forensics.document.fonts?.anomalies?.join(" ")}
+                              </div>
+                            ) : (
+                              <div style={{ fontSize: "0.72rem", color: "var(--gray-600)" }}>
+                                Fonts observed: {(e.forensics.document.fonts?.distinct_families || e.forensics.document.fonts?.inline_fonts || []).join(", ") || "Standard"}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {e.forensics?.audio && (
+                          <div style={{ marginBottom: "10px", background: "var(--white)", border: "var(--border)", borderRadius: "var(--radius-sm)", padding: "10px 14px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px", marginBottom: "6px" }}>
+                              <span style={{ fontSize: "0.6875rem", fontWeight: 700, textTransform: "uppercase", color: "var(--primary)" }}>
+                                🎙️ Voice &amp; Audio Evidence ({(e.forensics.audio.format || "audio").toUpperCase()})
+                              </span>
+                              <span className="badge badge-info">
+                                {e.forensics.audio.transcription_provider || e.forensics.audio.transcription_status || "Hashed"}
+                              </span>
+                            </div>
+                            <div className="mono" style={{ fontSize: "0.7rem", color: "var(--gray-600)", marginBottom: "6px" }}>
+                              {e.forensics.audio.duration_sec ? `Duration: ${e.forensics.audio.duration_sec}s` : "Duration: N/A"}
+                              {e.forensics.audio.sample_rate_hz ? ` · Sample Rate: ${e.forensics.audio.sample_rate_hz} Hz` : ""}
+                              {e.forensics.audio.channels ? ` · Channels: ${e.forensics.audio.channels}` : ""}
+                            </div>
+                            {e.forensics.audio.transcript && (
+                              <div style={{ background: "var(--gray-50)", border: "var(--border)", padding: "8px 10px", borderRadius: "4px", fontSize: "0.78rem", marginBottom: "6px" }}>
+                                <strong>Transcript:</strong> {e.forensics.audio.transcript}
+                              </div>
+                            )}
+                            {e.forensics.audio.caveat && (
+                              <div style={{ fontSize: "0.7rem", fontStyle: "italic", color: "var(--gray-600)" }}>
+                                <strong>Caveat:</strong> {e.forensics.audio.caveat}
                               </div>
                             )}
                           </div>

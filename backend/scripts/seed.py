@@ -44,6 +44,7 @@ USERS = [
     {"username": "supervisor_in", "password": "password123", "role": "supervisor", "jurisdiction_code": "IN", "agency": "Cyber Crime Cell, India"},
     {"username": "investigator_us", "password": "password123", "role": "investigator", "jurisdiction_code": "US", "agency": "Digital Forensics Unit, United States"},
     {"username": "investigator_gb", "password": "password123", "role": "investigator", "jurisdiction_code": "GB", "agency": "National Cyber Crime Unit, United Kingdom"},
+    {"username": "supervisor_gb", "password": "password123", "role": "supervisor", "jurisdiction_code": "GB", "agency": "National Cyber Crime Unit, United Kingdom"},
     {"username": "global1", "password": "password123", "role": "supervisor", "jurisdiction_code": "GLOBAL", "agency": "International Cross-Border Desk"},
 ]
 

@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.database import get_db
 from app.core.events import bus
 from app.core.security import get_current_user, decode_token, require_role
+from app.core.tenancy import require_case_access
 from app.models.case import Case
 from app.models.user import User
 from app.pipeline import run_pipeline
@@ -30,8 +31,8 @@ async def stream_case(case_id: str, websocket: WebSocket, token: str = ""):
         async with AsyncSessionLocal() as sdb:
             user = (await sdb.execute(select(User).where(User.id == UUID(payload["sub"])))).scalar_one_or_none()
             case = (await sdb.execute(select(Case).where(Case.id == UUID(case_id)))).scalar_one_or_none()
-            if not user or (case is not None and not can_access_case(user, case)):
-                await websocket.close(code=4403)
+            if not user or case is None or not can_access_case(user, case):
+                await websocket.close(code=4403 if (user and case is not None) else 4401)
                 return
     except Exception:
         await websocket.close(code=4401)
@@ -55,9 +56,7 @@ async def start_pipeline(
     current_user: User = Depends(get_current_user),
 ):
     """Start the analysis pipeline as a background asyncio task."""
-    result = await db.execute(select(Case).where(Case.id == case_id))
-    if not result.scalar_one_or_none():
-        raise HTTPException(404, "Case not found")
+    await require_case_access(db, current_user, case_id)
 
     background_tasks.add_task(run_pipeline, str(case_id))
     return {"status": "pipeline_started", "case_id": str(case_id)}
@@ -70,6 +69,7 @@ async def get_conversations(
     current_user: User = Depends(require_role("investigator", "supervisor", "admin")),
 ):
     from app.models.conversation import Conversation
+    await require_case_access(db, current_user, case_id)
     result = await db.execute(
         select(Conversation).where(Conversation.case_id == case_id)
     )
@@ -108,6 +108,7 @@ async def get_escalation_timeline(
     convo = result.scalar_one_or_none()
     if not convo:
         raise HTTPException(404, "Conversation not found")
+    await require_case_access(db, current_user, convo.case_id)
 
     msgs_result = await db.execute(
         select(Message).where(Message.conversation_id == convo_id)
@@ -156,6 +157,7 @@ async def get_graph(
 ):
     """Cytoscape-shaped nodes + edges for the knowledge graph."""
     from app.models.graph import Node, Edge
+    await require_case_access(db, current_user, case_id)
 
     nodes_r = await db.execute(select(Node).where(Node.case_id == case_id))
     nodes = nodes_r.scalars().all()
@@ -186,6 +188,7 @@ async def get_impact(
     from sqlalchemy import func
     from app.models.evidence import Evidence
     from app.models.lead import Lead
+    await require_case_access(db, current_user, case_id)
 
     total = (await db.execute(
         select(func.count(Evidence.id)).where(Evidence.case_id == case_id)
@@ -228,6 +231,7 @@ async def get_custody_log(
 ):
     """Full custody log, in chain order — what the Auditor view re-verifies."""
     from app.models.evidence import CustodyLog
+    await require_case_access(db, current_user, case_id)
     result = await db.execute(
         select(CustodyLog).where(CustodyLog.case_id == case_id)
         .order_by(CustodyLog.id)
@@ -244,3 +248,132 @@ async def get_custody_log(
         "prev_hash": e.prev_hash,
         "entry_hash": e.entry_hash,
     } for e in entries]
+
+
+@router.get("/cases/{case_id}/timeline")
+async def get_cross_border_timeline(
+    case_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("investigator", "supervisor", "admin")),
+):
+    """Unified Cross-Border Case Timeline: merges both parties' events (evidence,
+    chat messages, and custody/referral milestones) sorted in canonical UTC while
+    formatting each event in its own party's local timezone."""
+    from app.core.jurisdictions import get_jurisdiction
+    from app.core.timezone_utils import format_dual_timestamp, normalize_timezone
+    from app.models.conversation import Conversation, Message
+    from app.models.evidence import CustodyLog, Evidence
+
+    case = await require_case_access(db, current_user, case_id)
+    juris = get_jurisdiction(getattr(case, "jurisdiction_code", "GLOBAL") or "GLOBAL")
+
+    ev_rows = (await db.execute(select(Evidence).where(Evidence.case_id == case_id))).scalars().all()
+    ev_by_id = {e.id: e for e in ev_rows}
+    convo_rows = (await db.execute(select(Conversation).where(Conversation.case_id == case_id))).scalars().all()
+    custody_rows = (await db.execute(
+        select(CustodyLog).where(CustodyLog.case_id == case_id).order_by(CustodyLog.at)
+    )).scalars().all()
+
+    events: list[dict] = []
+    party_timezones: dict[str, set[str]] = {}
+
+    def _track_tz(party: str, tz: str):
+        party_timezones.setdefault(party, set()).add(tz)
+
+    # 1. Party Evidence Submissions (claimed_at & sealed/created_at)
+    for ev in ev_rows:
+        party = ev.submitter_role or "officer"
+        src_tz = normalize_timezone(getattr(ev, "source_timezone", None) or juris.default_timezone)
+        _track_tz(party, src_tz)
+        ev_dt = ev.claimed_at or ev.created_at
+        dual = format_dual_timestamp(ev_dt, src_tz, juris.default_timezone)
+        events.append({
+            "id": f"ev:{ev.id}",
+            "utc_iso": dual["utc"],
+            "utc_display": dual["utc_display"],
+            "local_display": dual["source_display"],
+            "source_timezone": dual["source_tz"],
+            "party": party,
+            "kind": "evidence_claimed" if ev.claimed_at else "evidence_sealed",
+            "title": ev.filename,
+            "detail": f"{ev.mime_type} · {ev.size_bytes} bytes · SHA-256 {ev.sha256[:12]}...",
+            "stage": None,
+            "language_tags": [],
+        })
+
+    # 2. Conversation messages across all party exports
+    for convo in convo_rows:
+        parent_ev = ev_by_id.get(convo.evidence_id)
+        party = (parent_ev.submitter_role if parent_ev else None) or "party"
+        convo_tz = normalize_timezone(getattr(convo, "source_timezone", None) or (parent_ev.source_timezone if parent_ev else None) or juris.default_timezone)
+        msgs = (await db.execute(
+            select(Message).where(Message.conversation_id == convo.id).order_by(Message.idx)
+        )).scalars().all()
+        for m in msgs:
+            msg_tz = normalize_timezone(getattr(m, "source_timezone", None) or convo_tz)
+            _track_tz(party, msg_tz)
+            dual = format_dual_timestamp(m.sent_at, msg_tz, juris.default_timezone)
+            events.append({
+                "id": f"msg:{m.id}",
+                "utc_iso": dual["utc"],
+                "utc_display": dual["utc_display"],
+                "local_display": dual["source_display"],
+                "source_timezone": dual["source_tz"],
+                "party": party,
+                "kind": "chat_message",
+                "title": f"{m.sender}" + (f" [{m.stage}]" if m.stage and m.stage != "none" else ""),
+                "detail": m.evidence_span or f"{convo.platform} message #{m.idx + 1}",
+                "stage": m.stage,
+                "language_tags": getattr(m, "language_tags", None) or [],
+            })
+
+    # 3. Key Cross-Border & Custody Milestones
+    _MILESTONE_ACTIONS = {
+        "DISPUTE_OPENED",
+        "CASE_REFERRED_CROSS_BORDER",
+        "CONTRADICTION_CONFIRMED",
+        "LEAD_CONFIRMED",
+        "CITIZEN_STAGE_NOTIFIED",
+    }
+    for c in custody_rows:
+        if c.action not in _MILESTONE_ACTIONS:
+            continue
+        dual = format_dual_timestamp(c.at, juris.default_timezone, juris.default_timezone)
+        detail_bits = []
+        d = c.detail or {}
+        if c.action == "CASE_REFERRED_CROSS_BORDER":
+            detail_bits.append(f"{d.get('from', '?')} → {d.get('to', '?')}: {d.get('reason', '')}")
+        elif d.get("summary"):
+            detail_bits.append(str(d["summary"])[:160])
+        elif d.get("stage_label"):
+            detail_bits.append(str(d["stage_label"]))
+        elif d.get("scope_summary"):
+            detail_bits.append(str(d["scope_summary"])[:160])
+        events.append({
+            "id": f"custody:{c.id}",
+            "utc_iso": dual["utc"],
+            "utc_display": dual["utc_display"],
+            "local_display": dual["source_display"],
+            "source_timezone": dual["source_tz"],
+            "party": "system",
+            "kind": "custody_milestone",
+            "title": c.action.replace("_", " ").title(),
+            "detail": " ".join(detail_bits) or "Recorded in append-only custody ledger",
+            "stage": None,
+            "language_tags": [],
+        })
+
+    events.sort(key=lambda item: item["utc_iso"])
+
+    return {
+        "case_id": str(case.id),
+        "case_reference": case.reference,
+        "jurisdiction_code": case.jurisdiction_code,
+        "shared_with": list(case.shared_with or []),
+        "parties": [
+            {"party": p, "timezones": sorted(tzs)}
+            for p, tzs in sorted(party_timezones.items())
+        ],
+        "event_count": len(events),
+        "events": events,
+    }

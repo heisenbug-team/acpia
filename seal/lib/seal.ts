@@ -4,7 +4,7 @@
  */
 
 export interface PreTriageMeta {
-  kind: "image" | "chat_or_log" | "email" | "financial_csv" | "other";
+  kind: "image" | "chat_or_log" | "email" | "financial_csv" | "audio" | "document" | "other";
   dimensions?: string;
   aspectRatio?: string;
   detectedFormat?: string;
@@ -104,6 +104,40 @@ async function computePreTriage(file: File, buffer: ArrayBuffer): Promise<PreTri
       detectedFormat: fmt,
       lineCount: lines,
       note: `${fmt} detected locally. Timestamps will be normalized using your captured IANA timezone.`,
+    };
+  }
+
+  if (mime.startsWith("audio/") || /\.(wav|mp3|m4a|ogg|opus|webm|aac|flac)$/i.test(lower)) {
+    let durNote = "";
+    try {
+      const url = URL.createObjectURL(file);
+      const dur = await new Promise<number>((resolve) => {
+        const audio = document.createElement("audio");
+        audio.preload = "metadata";
+        audio.onloadedmetadata = () => resolve(Number.isFinite(audio.duration) ? audio.duration : 0);
+        audio.onerror = () => resolve(0);
+        audio.src = url;
+      });
+      URL.revokeObjectURL(url);
+      if (dur > 0) durNote = ` (${dur.toFixed(1)}s)`;
+    } catch {
+      // ignore metadata decode failure
+    }
+    return {
+      kind: "audio",
+      detectedFormat: `${mime || "audio/*"}${durNote}`,
+      note: "Voice/audio recording hashed & timestamped locally. Free speech-to-text transcription runs upon case ingestion.",
+    };
+  }
+
+  if (mime === "application/pdf" || lower.endsWith(".pdf") || lower.endsWith(".docx") || lower.endsWith(".doc") || mime.includes("wordprocessingml")) {
+    const isPdf = mime === "application/pdf" || lower.endsWith(".pdf");
+    return {
+      kind: "document",
+      detectedFormat: isPdf ? "PDF Document (.pdf)" : "Word Document (.docx/.doc)",
+      note: isPdf
+        ? "PDF hashed locally. Metadata, incremental %%EOF edit history, and font subset anomalies will be audited."
+        : "Word document hashed locally. Core metadata, RSID edit sessions, tracked changes, and font overrides will be audited.",
     };
   }
 

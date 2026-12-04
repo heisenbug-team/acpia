@@ -10,7 +10,7 @@ from app.models.evidence import Evidence
 from app.models.user import User
 from app.core.custody import write_custody
 from app.core.security import require_role
-from app.core.tenancy import can_access_jurisdiction, report_scope_clause
+from app.core.tenancy import can_access_case, can_access_jurisdiction, report_scope_clause
 from pydantic import BaseModel
 from typing import Optional
 from uuid import UUID
@@ -130,8 +130,14 @@ async def accept_report(reference: str, body: AcceptRequest,
     rep_mod = getattr(report, "module", None) or "guard"
     rep_juris = getattr(report, "jurisdiction_code", None) or "GLOBAL"
     rep_tz = getattr(report, "source_timezone", None) or "UTC"
-    case = (await get_case(db, body.case_id) if body.case_id
-            else await create_case(db, f"Inbound {reference}", user.id, module=rep_mod, jurisdiction_code=rep_juris))
+    if body.case_id:
+        case = await get_case(db, body.case_id)
+        if not case:
+            raise HTTPException(404, "Target case not found.")
+        if not can_access_case(user, case):
+            raise HTTPException(403, "Target case belongs to another jurisdiction.")
+    else:
+        case = await create_case(db, f"Inbound {reference}", user.id, module=rep_mod, jurisdiction_code=rep_juris)
 
     results = []
     for artifact in report.artifacts:
@@ -170,5 +176,19 @@ async def accept_report(reference: str, body: AcceptRequest,
 
     report.claimed_by = case.id
     await db.commit()
+
+    from app.services.notifications import notify_report_contacts
+    if getattr(report, "contact", None) or getattr(report, "contact_phone", None):
+        await notify_report_contacts(
+            email=report.contact,
+            phone=getattr(report, "contact_phone", None),
+            reference=report.reference,
+            stage="accepted_into_case",
+            stage_label="Report Accepted for Investigation",
+            detail=f"Your sealed report {report.reference} has been accepted into formal case {case.reference} by {rep_juris}.",
+            jurisdiction_code=rep_juris,
+            case_reference=case.reference,
+        )
+
     return {"case_id": str(case.id), "case_reference": case.reference,
             "artifacts": results}

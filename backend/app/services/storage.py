@@ -96,6 +96,13 @@ async def fetch_bytes(url: str) -> bytes:
             raise ValueError("Invalid local storage path")
         return target.read_bytes()
 
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not host or host in ("localhost", "127.0.0.1", "0.0.0.0", "169.254.169.254"):
+        raise ValueError("Blocked unsafe storage URL")
+    if not host.endswith(".cloudinary.com") and host != "res.cloudinary.com":
+        raise ValueError("Storage URL must be hosted on Cloudinary")
+
     async with httpx.AsyncClient(timeout=30.0) as client:
         r = await client.get(url)
         r.raise_for_status()

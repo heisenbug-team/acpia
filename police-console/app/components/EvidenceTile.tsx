@@ -44,6 +44,42 @@ export interface Evidence {
     resolution_mismatch?: boolean;
     reason?: string | null;
   };
+  forensics?: {
+    deepfake_signal?: {
+      signal_level?: string;
+      signals_observed?: string[];
+      ai_metadata_markers?: string[];
+      spectral_metrics?: Record<string, number>;
+      is_verdict?: boolean;
+      caveat?: string;
+    };
+    document?: {
+      format?: string;
+      pages?: number;
+      metadata?: Record<string, string>;
+      suspicious_tools?: string[];
+      edit_history?: Record<string, unknown>;
+      fonts?: {
+        distinct_families?: string[];
+        declared_fonts?: string[];
+        inline_fonts?: string[];
+        duplicate_subset_fonts?: Array<{ family: string; subsets: string[] }>;
+        hidden_text_runs?: number;
+        anomalies?: string[];
+      };
+    };
+    audio?: {
+      format?: string;
+      duration_sec?: number | null;
+      sample_rate_hz?: number | null;
+      channels?: number | null;
+      editor_or_synth_tags?: string[];
+      transcription_status?: string;
+      transcription_provider?: string | null;
+      transcript?: string;
+      caveat?: string;
+    };
+  };
 }
 
 function parseCsvRows(text: string): string[][] {
@@ -108,6 +144,7 @@ export function EvidenceTile({ e, onRevealed }: { e: Evidence; onRevealed: () =>
 
   const lowerName = (e.filename || "").toLowerCase();
   const isImage = (e.mime_type || "").startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(lowerName);
+  const isAudio = (e.mime_type || "").startsWith("audio/") || /\.(wav|mp3|m4a|ogg|opus|webm|aac|flac)$/i.test(lowerName);
   const isJson = e.mime_type === "application/json" || lowerName.endsWith(".json");
   const isCsv = e.mime_type === "text/csv" || e.mime_type === "application/csv" || lowerName.endsWith(".csv");
   const isText =
@@ -226,6 +263,20 @@ export function EvidenceTile({ e, onRevealed }: { e: Evidence; onRevealed: () =>
             alt={e.filename}
             style={{ maxWidth: "100%", maxHeight: "60vh", objectFit: "contain", borderRadius: "4px" }}
           />
+        </div>
+      );
+    }
+
+    if (isAudio) {
+      return (
+        <div style={{ background: "var(--gray-50)", padding: "16px", borderRadius: "var(--radius-sm)", border: "var(--border)" }}>
+          <audio controls src={storagePath} style={{ width: "100%", marginBottom: "10px" }} />
+          {e.forensics?.audio?.transcript && (
+            <div style={{ fontSize: "0.78rem", color: "var(--gray-800)", background: "var(--white)", padding: "10px", borderRadius: "4px", border: "var(--border)" }}>
+              <strong>Transcript ({e.forensics.audio.transcription_provider || "Speech Model"}):</strong>
+              <div style={{ marginTop: "4px", whiteSpace: "pre-wrap" }}>{e.forensics.audio.transcript}</div>
+            </div>
+          )}
         </div>
       );
     }
@@ -374,8 +425,8 @@ export function EvidenceTile({ e, onRevealed }: { e: Evidence; onRevealed: () =>
         </div>
       </div>
 
-      {/* Editor Tags + Resolution Profile Pills */}
-      {(editorTags.length > 0 || resProf.width) && (
+      {/* Editor Tags + Resolution Profile + Doc/Audio/Deepfake Pills */}
+      {(editorTags.length > 0 || resProf.width || e.forensics?.deepfake_signal?.signal_level || e.forensics?.document?.format || e.forensics?.audio?.format) && (
         <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", marginBottom: "10px" }}>
           {editorTags.map((tag) => (
             <span key={tag} className="badge badge-danger" style={{ fontSize: "0.625rem" }}>
@@ -390,6 +441,28 @@ export function EvidenceTile({ e, onRevealed }: { e: Evidence; onRevealed: () =>
             >
               📐 {resProf.width}×{resProf.height} ({resProf.aspect_ratio}:1)
               {resProf.resolution_mismatch ? " ⚠ Crop/Non-Std" : ""}
+            </span>
+          )}
+          {e.forensics?.deepfake_signal && e.forensics.deepfake_signal.signal_level && e.forensics.deepfake_signal.signal_level !== "none" && (
+            <span
+              className={`badge ${e.forensics.deepfake_signal.signal_level === "elevated" ? "badge-danger" : "badge-warning"}`}
+              style={{ fontSize: "0.625rem" }}
+              title={e.forensics.deepfake_signal.caveat}
+            >
+              🧠 AI-Image Signal: {e.forensics.deepfake_signal.signal_level.toUpperCase()} (not a verdict)
+            </span>
+          )}
+          {e.forensics?.document?.format && (
+            <span className="badge badge-info" style={{ fontSize: "0.625rem" }}>
+              📄 {e.forensics.document.format.toUpperCase()} Forensics
+              {((e.forensics.document.fonts?.anomalies?.length || 0) > 0) ? " ⚠ Font" : ""}
+            </span>
+          )}
+          {e.forensics?.audio?.format && (
+            <span className="badge badge-info" style={{ fontSize: "0.625rem" }}>
+              🎙️ Audio ({e.forensics.audio.format.toUpperCase()})
+              {e.forensics.audio.duration_sec ? ` · ${e.forensics.audio.duration_sec}s` : ""}
+              {e.forensics.audio.transcript ? " · Transcribed" : ""}
             </span>
           )}
         </div>

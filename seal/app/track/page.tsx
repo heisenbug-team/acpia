@@ -9,6 +9,13 @@ interface TrackArtifact {
   sha256: string;
 }
 
+interface TrackStage {
+  stage: string;
+  label: string;
+  at: string;
+  detail?: Record<string, unknown>;
+}
+
 interface TrackStatus {
   reference: string;
   module?: string;
@@ -18,6 +25,9 @@ interface TrackStatus {
   sealed_at: string;
   source_timezone: string;
   claimed_into_case?: string | null;
+  shared_with?: string[];
+  notifications_enabled?: { email?: boolean; sms?: boolean };
+  stages?: TrackStage[];
   artifact_count: number;
   artifacts?: TrackArtifact[];
 }
@@ -131,9 +141,49 @@ export default function TrackPage() {
                     <th>Artifacts</th>
                     <td>{status.artifact_count}</td>
                   </tr>
+                  <tr>
+                    <th>Stage Updates</th>
+                    <td>
+                      <span className={`badge ${status.notifications_enabled?.email ? "badge-success" : "badge-neutral"}`} style={{ marginRight: "6px" }}>
+                        Email: {status.notifications_enabled?.email ? "Enabled" : "Not set"}
+                      </span>
+                      <span className={`badge ${status.notifications_enabled?.sms ? "badge-success" : "badge-neutral"}`}>
+                        SMS: {status.notifications_enabled?.sms ? "Enabled" : "Not set"}
+                      </span>
+                    </td>
+                  </tr>
+                  {(status.shared_with?.length ?? 0) > 0 && (
+                    <tr>
+                      <th>Cross-Border Referrals</th>
+                      <td>
+                        {status.shared_with?.map((c) => (
+                          <span key={c} className="badge badge-info" style={{ marginRight: "4px" }}>{c}</span>
+                        ))}
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
+
+            {(status.stages?.length ?? 0) > 0 && (
+              <div style={{ marginBottom: "18px" }}>
+                <div style={{ fontWeight: 700, fontSize: "0.8125rem", marginBottom: "8px" }}>Case Lifecycle &amp; Notification Stages:</div>
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  {(status.stages || []).map((st, idx) => {
+                    const stDual = formatDualTime(st.at, sourceTimezone);
+                    return (
+                      <div key={idx} style={{ padding: "8px 12px", background: "var(--gray-50)", borderLeft: "3px solid var(--primary)", borderRadius: "var(--radius-sm)", fontSize: "0.78rem" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+                          <strong>{st.label}</strong>
+                          <span className="mono" style={{ color: "var(--gray-600)", fontSize: "0.72rem" }}>{stDual.local} ({stDual.utc})</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {(status.artifacts?.length ?? 0) > 0 && (
               <div style={{ marginBottom: "18px" }}>

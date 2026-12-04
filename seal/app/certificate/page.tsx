@@ -3,8 +3,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect, Suspense } from "react";
 import { formatHash, formatSize, type SealResult } from "@/lib/seal";
 import { API_BASE } from "@/lib/global";
+import { enqueueOfflineSeal } from "@/lib/offlineQueue";
 import GovLayout from "../components/GovLayout";
 import { useGlobal } from "../components/GlobalProvider";
+import { EvidenceGapChecklist } from "../components/EvidenceGapChecklist";
 
 function CertificateContent() {
   const router = useRouter();
@@ -18,10 +20,13 @@ function CertificateContent() {
   const [moduleName, setModuleName] = useState<string>(initialModule);
   const [statement, setStatement] = useState("");
   const [complainantEmail, setComplainantEmail] = useState("");
+  const [complainantPhone, setComplainantPhone] = useState("");
   const [accusedEmail, setAccusedEmail] = useState("");
+  const [accusedPhone, setAccusedPhone] = useState("");
   const [claimedWhen, setClaimedWhen] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [reference, setReference] = useState<string | null>(null);
+  const [queuedOfflineId, setQueuedOfflineId] = useState<string | null>(null);
   const [fairCaseRef, setFairCaseRef] = useState<string | null>(null);
   const [respondentCode, setRespondentCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,27 +67,37 @@ function CertificateContent() {
     setSubmitting(true);
     setError(null);
 
+    const payload = {
+      path_taken: path,
+      statement: statement || null,
+      complainant_email: complainantEmail || null,
+      complainant_phone: complainantPhone || null,
+      accused_email: accusedEmail || null,
+      accused_phone: accusedPhone || null,
+      sealed_at: sealResults[0].sealedAt,
+      claimed_when: claimedWhen ? new Date(claimedWhen).toISOString() : null,
+      source_timezone: sealResults[0].sourceTimezone || sourceTimezone,
+      jurisdiction_code: jurisdiction.code,
+      module: moduleName,
+      artifacts: sealResults.map((r) => ({
+        filename: r.filename,
+        sha256: r.sha256,
+        size_bytes: r.sizeBytes,
+        mime_type: r.mimeType,
+      })),
+    };
+
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        const queued = await enqueueOfflineSeal(payload);
+        setQueuedOfflineId(queued.id);
+        return;
+      }
+
       const reportRes = await fetch(`${API_BASE}/api/v1/seal/reports`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          path_taken: path,
-          statement: statement || null,
-          complainant_email: complainantEmail || null,
-          accused_email: accusedEmail || null,
-          sealed_at: sealResults[0].sealedAt,
-          claimed_when: claimedWhen ? new Date(claimedWhen).toISOString() : null,
-          source_timezone: sealResults[0].sourceTimezone || sourceTimezone,
-          jurisdiction_code: jurisdiction.code,
-          module: moduleName,
-          artifacts: sealResults.map((r) => ({
-            filename: r.filename,
-            sha256: r.sha256,
-            size_bytes: r.sizeBytes,
-            mime_type: r.mimeType,
-          })),
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (!reportRes.ok) {
@@ -99,6 +114,16 @@ function CertificateContent() {
 
       window.open(`${API_BASE}/api/v1/seal/reports/${ref}/certificate?country=${encodeURIComponent(jurisdiction.code)}`, "_blank");
     } catch (e: unknown) {
+      // If network failed while offline or unreachable, queue seal locally in IndexedDB
+      if (e instanceof TypeError || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        try {
+          const queued = await enqueueOfflineSeal(payload);
+          setQueuedOfflineId(queued.id);
+          return;
+        } catch {
+          // fall through to error
+        }
+      }
       setError(e instanceof Error ? e.message : "Failed to submit to server.");
     } finally {
       setSubmitting(false);
@@ -166,7 +191,7 @@ function CertificateContent() {
             </div>
           )}
 
-          {!reference ? (
+          {!reference && !queuedOfflineId ? (
             <div>
               <div className="grid-2col">
                 <div className="form-group">
@@ -193,32 +218,66 @@ function CertificateContent() {
                 />
               </div>
 
-              <div className="form-group">
-                <label className="form-label">
-                  {t("certEmailLabel")} <span style={{ color: "var(--danger)", fontWeight: 700 }}>*</span>
-                </label>
-                <input
-                  type="email"
-                  id="complainant-email"
-                  className="input"
-                  placeholder="your.email@example.com"
-                  value={complainantEmail}
-                  onChange={(e) => setComplainantEmail(e.target.value)}
-                  autoComplete="email"
-                />
+              <div className="grid-2col">
+                <div className="form-group">
+                  <label className="form-label">
+                    {t("certEmailLabel")} <span style={{ color: "var(--danger)", fontWeight: 700 }}>*</span>
+                  </label>
+                  <input
+                    type="email"
+                    id="complainant-email"
+                    className="input"
+                    placeholder="your.email@example.com"
+                    value={complainantEmail}
+                    onChange={(e) => setComplainantEmail(e.target.value)}
+                    autoComplete="email"
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Your Mobile for SMS Stage Updates (Optional)</label>
+                  <input
+                    type="tel"
+                    id="complainant-phone"
+                    className="input"
+                    placeholder="+65 9123 4567"
+                    value={complainantPhone}
+                    onChange={(e) => setComplainantPhone(e.target.value)}
+                    autoComplete="tel"
+                  />
+                </div>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">{t("certAccusedEmailLabel")}</label>
-                <input
-                  type="email"
-                  id="accused-email"
-                  className="input"
-                  placeholder="other.party@example.com"
-                  value={accusedEmail}
-                  onChange={(e) => setAccusedEmail(e.target.value)}
-                />
+              <div className="grid-2col">
+                <div className="form-group">
+                  <label className="form-label">{t("certAccusedEmailLabel")}</label>
+                  <input
+                    type="email"
+                    id="accused-email"
+                    className="input"
+                    placeholder="other.party@example.com"
+                    value={accusedEmail}
+                    onChange={(e) => setAccusedEmail(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Opposing Party SMS (Optional)</label>
+                  <input
+                    type="tel"
+                    id="accused-phone"
+                    className="input"
+                    placeholder="+44 7700 900077"
+                    value={accusedPhone}
+                    onChange={(e) => setAccusedPhone(e.target.value)}
+                  />
+                </div>
               </div>
+
+              <EvidenceGapChecklist
+                results={sealResults}
+                moduleName={moduleName}
+                statement={statement}
+                claimedWhen={claimedWhen}
+              />
 
               {error && <div className="alert alert-danger" style={{ marginBottom: "20px" }}>⚠ {error}</div>}
 
@@ -230,6 +289,20 @@ function CertificateContent() {
               >
                 {submitting ? t("certSubmittingBtn") : t("certSubmitBtn")}
               </button>
+            </div>
+          ) : queuedOfflineId ? (
+            <div>
+              <div className="alert alert-warning" style={{ marginBottom: "20px" }}>
+                <strong>📡 Sealed &amp; Queued Offline (PWA)</strong>
+                <br />
+                Your SHA-256 fingerprints and timestamp were locked locally on this device. They will sync automatically to the {jurisdiction.code} desk as soon as connectivity returns.
+              </div>
+              <div className="reference-banner">
+                <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--gray-600)", marginBottom: "6px" }}>
+                  Offline Queue ID
+                </div>
+                <div className="reference-value">{queuedOfflineId}</div>
+              </div>
             </div>
           ) : (
             <div>

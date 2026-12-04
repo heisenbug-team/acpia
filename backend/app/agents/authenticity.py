@@ -21,6 +21,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 from PIL import Image, ImageChops
+from app.agents.deepfake import analyze_deepfake_signals
 
 log = logging.getLogger(__name__)
 
@@ -221,11 +222,13 @@ def analyze_image_forensics(content: bytes, exif: dict) -> dict:
     editor_tags = scan_editor_signatures(content, exif)
     resolution_profile = profile_resolution(content, exif)
     ela = compute_ela_heatmap(content)
+    deepfake_signal = analyze_deepfake_signals(content, exif, editor_tags)
     return {
         "ela_heatmap_data_url": ela.get("ela_heatmap_data_url"),
         "ela_stats": ela.get("ela_stats"),
         "editor_tags": editor_tags,
         "resolution_profile": resolution_profile,
+        "deepfake_signal": deepfake_signal,
     }
 
 
@@ -287,6 +290,76 @@ def assess_authenticity(evidence_record, content: bytes = b"") -> list[dict]:
                               "and PNG-to-JPEG conversion commonly trigger localized ELA residuals.",
                     "severity": "medium",
                 })
+
+        # Deepfake / AI-Image indicator (signal with caveat, never a verdict)
+        df_sig = forensics.get("deepfake_signal") or (
+            analyze_deepfake_signals(content, exif, editor_tags) if content else {}
+        )
+        if df_sig.get("signals_observed"):
+            indicators.append({
+                "kind": "ai_generated_or_deepfake_signal",
+                "detail": (
+                    f"AI-image / deepfake signal ({df_sig.get('signal_level', 'low')}): "
+                    + " ".join(df_sig["signals_observed"])
+                ),
+                "caveat": df_sig.get("caveat") or (
+                    "This is a forensic signal, not a verdict. Computational smartphone photography "
+                    "and messaging compression can produce similar artifacts."
+                ),
+                "severity": "high" if df_sig.get("signal_level") == "elevated" else "medium",
+            })
+
+    # PDF / Word Document Forensics indicators
+    doc_f = forensics.get("document") or {}
+    if doc_f:
+        sus_tools = doc_f.get("suspicious_tools") or []
+        eh = doc_f.get("edit_history") or {}
+        if sus_tools:
+            indicators.append({
+                "kind": "doc_metadata_tool_signature",
+                "detail": f"Document metadata references editing/re-export tool(s): {', '.join(sus_tools)}.",
+                "caveat": "Legitimate senders frequently convert invoices or statements using PDF utilities or office suites.",
+                "severity": "medium",
+            })
+        if eh.get("incremental_updates", 0) > 0 or (eh.get("mod_after_create_seconds") or 0) > 300:
+            indicators.append({
+                "kind": "pdf_incremental_edits",
+                "detail": (
+                    f"PDF contains {eh.get('incremental_updates', 0)} incremental update(s) after initial creation"
+                    + (f" (modified {eh['mod_after_create_seconds']}s after creation)." if eh.get("mod_after_create_seconds") else ".")
+                ),
+                "caveat": "Adding a digital signature, filling a form, or saving annotations legitimately appends incremental PDF updates.",
+                "severity": "medium",
+            })
+        if eh.get("creator_modifier_mismatch") or eh.get("tracked_insertions", 0) > 0 or eh.get("tracked_deletions", 0) > 0:
+            indicators.append({
+                "kind": "docx_revision_history",
+                "detail": (
+                    f"Word document revision history shows creator/modifier mismatch={bool(eh.get('creator_modifier_mismatch'))}, "
+                    f"tracked changes (+{eh.get('tracked_insertions', 0)}/-{eh.get('tracked_deletions', 0)}), "
+                    f"RSID sessions={eh.get('rsid_session_count', 0)}."
+                ),
+                "caveat": "Collaborative drafting or template reuse commonly leaves multiple RSIDs and a different lastModifiedBy author.",
+                "severity": "medium",
+            })
+        font_anomalies = (doc_f.get("fonts") or {}).get("anomalies") or []
+        if font_anomalies:
+            indicators.append({
+                "kind": "doc_font_anomaly",
+                "detail": " ".join(font_anomalies),
+                "caveat": "Embedded regional language glyphs or copy-pasted boilerplate can introduce extra font subsets without tampering.",
+                "severity": "high" if (doc_f.get("fonts") or {}).get("duplicate_subset_fonts") else "medium",
+            })
+
+    # Audio / Voice Forensics indicators
+    audio_f = forensics.get("audio") or {}
+    if audio_f and audio_f.get("editor_or_synth_tags"):
+        indicators.append({
+            "kind": "audio_editor_or_synth_tag",
+            "detail": f"Audio header/container references encoder or voice tool(s): {', '.join(audio_f['editor_or_synth_tags'])}.",
+            "caveat": "Noise-reduction exports, format transcoding, or screen-recorder muxing can embed encoder tags in genuine recordings.",
+            "severity": "medium",
+        })
 
     claimed_at = getattr(evidence_record, "claimed_at", None)
     sealed_at = getattr(evidence_record, "created_at", None)

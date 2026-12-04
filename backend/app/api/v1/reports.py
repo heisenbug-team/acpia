@@ -10,7 +10,7 @@ from app.models.user import User
 from app.core.security import decode_token
 from app.core.pdf_safe import pdf_safe as _s
 from app.core.jurisdictions import get_jurisdiction
-from app.core.signing import sign_bundle
+from app.core.signing import get_public_key_info, sign_bundle
 from app.core.tsa import anchor_timestamp
 from datetime import datetime, timezone
 import hashlib
@@ -59,13 +59,17 @@ def build_certificate(case, evidence_rows, custody_rows, officer, country_code: 
     pdf.cell(0, 6, _s(juris.certificate_subtitle), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
 
+    shared = list(getattr(case, "shared_with", None) or [])
+    pub_hex = get_public_key_info()["public_key_hex"][:32] + "..."
     pdf.set_font("Helvetica", "", 9)
     for label, value in [
         ("Case reference", _s(case.reference)),
         ("Jurisdiction", _s(f"{juris.country_name} ({juris.code}) - {juris.legal_framework_short}")),
+        ("Referred to (MLA)", _s(", ".join(shared) if shared else "None (National desk only)")),
         ("Constituency", _s(juris.constituency_level)),
         ("Authority", _s(juris.governing_authority)),
         ("Module", _s((getattr(case, "module", None) or case.case_type or "guard").upper())),
+        ("Ed25519 Key ID", pub_hex),
         ("Generated (UTC)", datetime.now(timezone.utc).isoformat()),
         ("Producing system", f"VERITAS Global on {socket.gethostname()}"),
         ("Certifying officer", _s(f"{officer.username} ({officer.role})")),
@@ -257,6 +261,7 @@ async def get_verification_bundle(
             "country_name": juris.country_name,
             "legal_framework": juris.legal_framework_short,
         },
+        "shared_with": list(getattr(case, "shared_with", None) or []),
         "issued_at_utc": datetime.now(timezone.utc).isoformat(),
         "issued_by": officer.username,
         "custody_head_hash": head_hash,

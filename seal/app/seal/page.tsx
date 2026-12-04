@@ -4,6 +4,7 @@ import { useState, useRef, Suspense } from "react";
 import { sealFile, formatHash, formatSize, type SealResult } from "@/lib/seal";
 import GovLayout from "../components/GovLayout";
 import { useGlobal } from "../components/GlobalProvider";
+import { EvidenceGapChecklist } from "../components/EvidenceGapChecklist";
 
 const COMMON_TIMEZONES = [
   "Asia/Singapore",
@@ -32,7 +33,42 @@ function SealContent() {
   const [currentFilename, setCurrentFilename] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [recording, setRecording] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+
+  const startOrStopVoiceRecording = async () => {
+    if (recording && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecording(false);
+      return;
+    }
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setError("In-browser microphone recording is unavailable here. Drop a .wav/.mp3/.m4a recording file instead.");
+      return;
+    }
+    try {
+      setError(null);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const chunks: BlobPart[] = [];
+      const mr = new MediaRecorder(stream);
+      mr.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
+      };
+      mr.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        const blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
+        const ext = (mr.mimeType || "").includes("ogg") ? "ogg" : "webm";
+        const file = new File([blob], `voice_statement_${Date.now()}.${ext}`, { type: blob.type });
+        await handleFiles([file]);
+      };
+      mediaRecorderRef.current = mr;
+      mr.start();
+      setRecording(true);
+    } catch {
+      setError("Microphone permission denied or unavailable. You can still upload any .wav/.mp3/.m4a/.ogg recording.");
+    }
+  };
 
   const tzOptions = Array.from(new Set([sourceTimezone, ...COMMON_TIMEZONES].filter(Boolean)));
 
@@ -220,8 +256,20 @@ function SealContent() {
                   <div><strong>🎮 Discord (.json):</strong> Channel / DM JSON</div>
                   <div><strong>📧 Email (.eml):</strong> DKIM / SPF headers</div>
                   <div><strong>💳 PayNow / Bank (.csv):</strong> FX &amp; Ledger</div>
-                  <div><strong>🖼️ PNG / JPG / WebP:</strong> EXIF + ELA</div>
+                  <div><strong>🖼️ PNG / JPG / WebP:</strong> EXIF + ELA + AI Signal</div>
+                  <div><strong>🎙️ Voice / Audio (.wav/.mp3/.m4a):</strong> Hash + Speech Transcript</div>
+                  <div><strong>📄 PDF / Word (.pdf/.docx):</strong> Metadata, Edits &amp; Fonts</div>
                 </div>
+              </div>
+
+              <div style={{ marginTop: "12px", display: "flex", justifyContent: "center" }}>
+                <button
+                  type="button"
+                  className={`btn ${recording ? "btn-danger" : "btn-secondary"}`}
+                  onClick={startOrStopVoiceRecording}
+                >
+                  {recording ? "⏹ Stop & Seal Voice Recording" : "🎙️ Record Voice Evidence Memo"}
+                </button>
               </div>
             </div>
           )}
@@ -249,6 +297,13 @@ function SealContent() {
                     {sourceTimezone} · SHA-256
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className={`btn ${recording ? "btn-danger" : "btn-secondary"} btn-sm`}
+                  onClick={startOrStopVoiceRecording}
+                >
+                  {recording ? "⏹ Stop Voice" : "🎙️ Record Voice"}
+                </button>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -307,6 +362,8 @@ function SealContent() {
                   </div>
                 ))}
               </div>
+
+              <EvidenceGapChecklist results={results} moduleName={mod} />
 
               <button
                 id="continue-to-certificate"

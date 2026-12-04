@@ -15,7 +15,9 @@ from PIL import Image
 
 from app.agents import openrouter
 from app.agents import embeddings as embed_agent
+from app.agents.audio import analyze_audio_metadata, is_audio_artifact, transcribe_audio
 from app.agents.authenticity import analyze_image_forensics
+from app.agents.doc_forensics import analyze_document_forensics, is_document_artifact
 from app.services import storage
 
 log = logging.getLogger(__name__)
@@ -164,6 +166,28 @@ async def artifact_agent(evidence_record) -> dict:
     forensics = analyze_image_forensics(content, exif) if mime.startswith("image/") and content else {}
     ocr = _ocr_text(content, mime, evidence_record.filename) if content else ""
     description = await _describe(content) if mime.startswith("image/") and content else ""
+
+    if content and is_document_artifact(mime, evidence_record.filename):
+        doc_res = analyze_document_forensics(content, mime, evidence_record.filename)
+        extracted = doc_res.pop("extracted_text", "")
+        forensics["document"] = doc_res
+        if extracted and not ocr:
+            ocr = extracted
+
+    if content and is_audio_artifact(mime, evidence_record.filename):
+        audio_meta = analyze_audio_metadata(content, mime, evidence_record.filename)
+        tx = await transcribe_audio(content, evidence_record.filename, mime)
+        audio_meta["transcription_status"] = tx.get("status")
+        audio_meta["transcription_provider"] = tx.get("provider")
+        audio_meta["transcript"] = tx.get("transcript") or ""
+        audio_meta["caveat"] = tx.get("caveat")
+        forensics["audio"] = audio_meta
+        if audio_meta["transcript"] and not ocr:
+            ocr = audio_meta["transcript"]
+        if not description:
+            dur = f"{audio_meta['duration_sec']}s " if audio_meta.get("duration_sec") else ""
+            description = f"Voice/audio recording ({dur}{audio_meta.get('format', 'audio').upper()})."
+
     embed_text = description or ocr[:2000]
     embedding = await _embed(embed_text)
     relevance = _relevance_score(description, ocr, exif)

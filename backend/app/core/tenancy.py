@@ -50,3 +50,17 @@ def report_scope_clause(user, report_model):
     if is_global(user):
         return None
     return report_model.jurisdiction_code == norm(user.jurisdiction_code)
+
+
+async def require_case_access(db, user, case_id):
+    """Load a Case by ID and enforce jurisdiction tenancy (404 if missing, 403 if foreign)."""
+    from fastapi import HTTPException
+    from sqlalchemy import select
+    from app.models.case import Case
+
+    case = (await db.execute(select(Case).where(Case.id == case_id))).scalar_one_or_none()
+    if not case:
+        raise HTTPException(404, "Case not found")
+    if not can_access_case(user, case):
+        raise HTTPException(403, "This case belongs to another jurisdiction.")
+    return case

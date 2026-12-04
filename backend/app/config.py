@@ -102,6 +102,10 @@ class Settings(BaseSettings):
     # ── Email: Resend Free Tier (HTTPS API) + Gmail SMTP Fallback ────
     RESEND_API_KEY: str = ""
     GROQ_API_KEY: str = ""
+    TWILIO_ACCOUNT_SID: str = ""
+    TWILIO_AUTH_TOKEN: str = ""
+    TWILIO_FROM_NUMBER: str = ""
+    SMS_WEBHOOK_URL: str = ""
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
     SMTP_USER: str = ""
@@ -156,6 +160,8 @@ def get_settings() -> Settings:
             bad.append("CONSOLE_URL")
         if s.SMTP_ENABLED and not (s.SMTP_USER and s.SMTP_PASSWORD):
             bad.append("SMTP_USER/SMTP_PASSWORD (SMTP_ENABLED=true but credentials are empty)")
+        if s.SEED_DEMO_USERS:
+            bad.append("SEED_DEMO_USERS=true (must be false in production)")
         # AI + storage keys are optional on the free tier: the pipeline degrades
         # gracefully (heuristic-only analysis) rather than blocking deployment.
         import logging
