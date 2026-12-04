@@ -36,7 +36,7 @@ RUN mkdir -p /tmp/uploads /data/known_hashes ./storage
 # the attacker root inside the container.
 RUN useradd --create-home --uid 1000 acpia \
     && chown -R acpia:acpia /app /tmp/uploads /data
-USER veritas
+USER acpia
 
 ENV PORT=47802
 EXPOSE 47802
